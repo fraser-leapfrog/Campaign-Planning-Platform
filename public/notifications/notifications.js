@@ -1,5 +1,5 @@
 // Notifications bell (top bar). Polls /api/notifications every minute, shows an unread count,
-// a dropdown list, and (if allowed) a browser pop-up for anything new. Clicking a notification
+// a dropdown list with a "View all notifications" window (mark each one read there), and (if allowed) a browser pop-up for anything new. Clicking a notification
 // opens the campaign on the board, the report in Billboard Reporting, or the Screens tab.
 // The rules that create notifications live in worker/notifications.js.
 
@@ -18,6 +18,8 @@ const $ = (id) => document.getElementById(id);
 let items = [];
 let open = false;
 let firstLoad = true;
+let allOpen = false;          // the "All notifications" window
+let allFilter = "all";        // "all" | "unread"
 
 function ago(isoTime) {
   const mins = Math.max(0, Math.round((Date.now() - Date.parse(isoTime)) / 60000));
@@ -46,6 +48,7 @@ async function load() {
   items = data.items || [];
   renderCount(data.unread || 0);
   if (open) renderPanel();
+  if (allOpen) renderAll();
   popUps();
   firstLoad = false;
 }
@@ -88,7 +91,101 @@ function renderPanel() {
     ${perm === "default" ? `<div class="notif-pop">Get a pop-up when something new arrives (while the app is open).
         <button type="button" class="notif-link" data-notif-act="popups">Turn on pop-ups</button></div>` : ""}
     ${perm === "denied" ? `<div class="notif-pop">Pop-ups are blocked for this site in your browser settings.</div>` : ""}
-    <div class="notif-list">${items.length ? items.map(row).join("") : `<div class="notif-empty">You're all caught up.</div>`}</div>`;
+    <div class="notif-list">${items.length ? items.map(row).join("") : `<div class="notif-empty">You're all caught up.</div>`}</div>
+    <button type="button" class="notif-viewall" data-notif-act="view-all">View all notifications</button>`;
+}
+
+// ---------- "All notifications" window ----------
+
+function fullTime(isoTime) {
+  const d = new Date(isoTime);
+  return d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+}
+
+function ensureAllModal() {
+  let el = $("notif-all");
+  if (el) return el;
+  el = document.createElement("div");
+  el.className = "modal-backdrop notif-all-backdrop";
+  el.id = "notif-all";
+  el.innerHTML = `
+    <div class="modal notif-all" role="dialog" aria-modal="true" aria-labelledby="notif-all-title">
+      <div class="modal-head">
+        <h2 id="notif-all-title">All notifications</h2>
+        <button type="button" class="modal-close" data-notif-all="close" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="notif-all-bar" id="notif-all-bar"></div>
+      <div class="notif-all-list" id="notif-all-list"></div>
+      <p class="notif-all-foot">Showing the last 45 days.</p>
+    </div>`;
+  document.body.appendChild(el);
+  el.addEventListener("click", async (e) => {
+    if (e.target === el) { setAllOpen(false); return; }          // click on the dark backdrop
+    const act = e.target.closest("[data-notif-all]");
+    if (!act) return;
+    const what = act.dataset.notifAll;
+    if (what === "close") setAllOpen(false);
+    else if (what === "filter") { allFilter = act.dataset.filter; renderAll(); }
+    else if (what === "all-read") {
+      items.forEach((n) => { n.read = true; });
+      refreshCounts();
+      await markRead({ all: true });
+    } else if (what === "read") {
+      const n = items.find((x) => String(x.id) === act.dataset.id);
+      if (n && !n.read) { n.read = true; refreshCounts(); await markRead({ ids: [n.id] }); }
+    } else if (what === "open") {
+      const n = items.find((x) => String(x.id) === act.dataset.id);
+      if (n) { setAllOpen(false); go(n); }
+    }
+  });
+  return el;
+}
+
+function refreshCounts() {
+  renderCount(items.filter((n) => !n.read).length);
+  if (open) renderPanel();
+  if (allOpen) renderAll();
+}
+
+function renderAll() {
+  const unread = items.filter((n) => !n.read).length;
+  const shown = allFilter === "unread" ? items.filter((n) => !n.read) : items;
+  $("notif-all-bar").innerHTML = `
+    <div class="notif-chips" role="group" aria-label="Show">
+      <button type="button" class="notif-chip" data-notif-all="filter" data-filter="all" aria-pressed="${allFilter === "all"}">All <span>${items.length}</span></button>
+      <button type="button" class="notif-chip" data-notif-all="filter" data-filter="unread" aria-pressed="${allFilter === "unread"}">Unread <span>${unread}</span></button>
+    </div>
+    ${unread ? `<button type="button" class="notif-link" data-notif-all="all-read">Mark all as read</button>` : ""}`;
+  const row = (n) => `
+    <div class="notif-all-row${n.read ? "" : " unread"}">
+      <button type="button" class="notif-all-open" data-notif-all="open" data-id="${n.id}" title="Open">
+        <span class="notif-icon" aria-hidden="true">${ICONS[n.kind] || "🔔"}</span>
+        <span class="notif-text"><span class="notif-title">${esc(n.title)}</span>
+          <span class="notif-body">${esc(n.body)}</span>
+          <span class="notif-time">${esc(ago(n.created_at))} · ${esc(fullTime(n.created_at))}</span></span>
+      </button>
+      ${n.read
+        ? `<span class="notif-all-state">Read</span>`
+        : `<button type="button" class="notif-all-mark" data-notif-all="read" data-id="${n.id}">Mark as read</button>`}
+    </div>`;
+  $("notif-all-list").innerHTML = shown.length ? shown.map(row).join("")
+    : `<div class="notif-empty">${allFilter === "unread" ? "No unread notifications. You're all caught up." : "No notifications in the last 45 days."}</div>`;
+}
+
+function setAllOpen(v) {
+  allOpen = v;
+  const el = ensureAllModal();
+  el.classList.toggle("open", v);
+  document.body.style.overflow = v ? "hidden" : "";
+  if (v) {
+    setOpen(false);
+    renderAll();
+    el.querySelector(".modal-close").focus();
+  } else {
+    $("notif-bell").focus();
+  }
 }
 
 async function markRead(body) {
@@ -129,6 +226,7 @@ function init() {
       await markRead({ all: true });
       return;
     }
+    if (act && act.dataset.notifAct === "view-all") { setAllOpen(true); return; }
     if (act && act.dataset.notifAct === "popups") {
       try { await Notification.requestPermission(); } catch (_) { /* ignore */ }
       if (Notification.permission === "granted") savePopped(new Set(items.map((n) => n.id)));   // only new ones from now on
@@ -139,7 +237,11 @@ function init() {
     if (item) go(items.find((n) => String(n.id) === item.dataset.id));
   });
   document.addEventListener("click", () => { if (open) setOpen(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) setOpen(false); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (allOpen) setAllOpen(false);
+    else if (open) setOpen(false);
+  });
   load();
   setInterval(() => { if (document.visibilityState === "visible") load(); }, POLL_MS);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
