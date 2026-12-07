@@ -106,6 +106,7 @@ const ADDED_CAMPAIGN_COLUMNS = [
   ["completed_by", "TEXT"],
   ["board_key", "TEXT"],                                // Campaign Board link (lowest board row id)
   ["board_ids", "TEXT NOT NULL DEFAULT '[]'"],          // all board rows (a 1/6 booking is 3 rows)
+  ["demo_mode", "INTEGER NOT NULL DEFAULT 0"],          // showcase link: modelled plays, live footfall, no password (set in D1 by hand)
 ];
 
 // Finished Campaign Board campaigns become report to-dos, starting with those that ended on or
@@ -492,20 +493,76 @@ async function datajamDaily(env, project, device, start, end) {
   return rows;
 }
 
+// --------------------------------------------------------------------------- demo plays
+// Showcase campaigns (demo_mode = 1, e.g. Leapfrog's own house ad, set in D1 by hand) don't read plays from
+// Navori: they're modelled from each screen's agreed weekly rate, spread over the centre's opening hours,
+// running a little over agreed (+3.5% to +8.5% a day, about +6% on average). The daily wobble is fixed per
+// screen and date, so the numbers don't change between refreshes. Today counts up to the current London time.
+// Footfall stays live from Datajam.
+const DEMO_HOURS = [[10.5, 16.5], [9, 17.5], [9, 17.5], [9, 17.5], [9, 17.5], [9, 17.5], [9, 17.5]];   // Sun..Sat
+const DEMO_CLOSED = ["12-25"];                                                                       // MM-DD
+const DEMO_AD_SECONDS = 10;
+const DEMO_OVER = [1.035, 0.05];   // base, + up to this much
+
+function demoNoise(text) {   // 0..1, stable for the same text
+  let h = 2166136261;
+  for (const ch of text) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+function londonHourNow() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit",
+    minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((p) => [p.type, p.value]));
+  return Number(parts.hour) + Number(parts.minute) / 60;
+}
+
+function demoPlays(campaign, screens, through) {
+  const key = campaign.share_of_voice === "1/18" ? "agreed_week_1_18" : "agreed_week_1_6";
+  const weekHours = DEMO_HOURS.reduce((a, [o, c]) => a + (c - o), 0);
+  const artworks = campaign.artworks.length ? campaign.artworks : [campaign.client_name];
+  const today = todayLondon();
+  const nowH = londonHourNow();
+  const out = [];
+  for (const s of screens) {
+    if (!s[key]) continue;
+    const perHour = s[key] / weekHours;
+    for (let d = campaign.start_date; d <= through; d = addDays(d, 1)) {
+      if (DEMO_CLOSED.includes(d.slice(5))) continue;
+      const [open, close] = DEMO_HOURS[toDate(d).getUTCDay()];
+      const hours = d === today ? Math.min(Math.max(nowH - open, 0), close - open) : close - open;
+      if (hours <= 0) continue;
+      const total = Math.round(perHour * hours * (DEMO_OVER[0] + DEMO_OVER[1] * demoNoise(`${campaign.id}|${s.id}|${d}`)));
+      // Artworks take turns in the loop: share the plays evenly, the odd ones going to a different artwork each day.
+      const base = Math.floor(total / artworks.length);
+      const shift = daysBetween(campaign.start_date, d);
+      artworks.forEach((artwork, i) => {
+        const plays = base + (((i - shift) % artworks.length + artworks.length) % artworks.length < total % artworks.length ? 1 : 0);
+        if (plays) out.push({ screen_id: s.id, date: d, artwork, plays, airtime_s: plays * DEMO_AD_SECONDS });
+      });
+    }
+  }
+  return out;
+}
+
 // --------------------------------------------------------------------------- data fetch
 async function fetchCampaignData(env, campaign, screens, through) {
+  if (campaign.demo_mode) {   // footfall as normal, modelled plays instead of Navori
+    const data = await fetchCampaignData(env, { ...campaign, demo_mode: false, skip_plays: true }, screens, through);
+    return { ...data, plays: demoPlays(campaign, screens, through) };
+  }
   const warnings = [];
-  const navori = new Navori(env);
-  const wanted = new Set(campaign.artworks);
+  const navori = campaign.skip_plays ? null : new Navori(env);
+  const wanted = new Set(campaign.skip_plays ? [] : campaign.artworks);
   // Keywords count any artwork whose name contains them (case-insensitive), so creatives uploaded
   // after the report was set up (e.g. before launch) are included automatically.
-  const keywords = artworkKeywords(campaign);
+  const keywords = campaign.skip_plays ? [] : artworkKeywords(campaign);
   const counts = (name) => wanted.has(name) || keywords.some((k) => String(name || "").toLowerCase().includes(k));
   const start = campaign.start_date;
 
   // ---- plays (Navori), per screen, in <=31-day chunks
   const totals = new Map();   // key screen|date|artwork -> [plays, airtime_s]
-  await Promise.all(screens.map(async (s) => {
+  await Promise.all((campaign.skip_plays ? [] : screens).map(async (s) => {
     if (!s.navori_player_id) {
       warnings.push(`${s.name}: no Navori player set, so no play data for this screen.`);
       return;
@@ -599,7 +656,7 @@ function campaignFromRow(row) {
     include_footfall: !!r.include_footfall, include_extra_pages: !!r.include_extra_pages,
     show_agreed_line: r.show_agreed_line === undefined ? true : !!r.show_agreed_line,
     show_agreed: r.show_agreed === undefined ? true : !!r.show_agreed,
-    split_by_screen: !!r.split_by_screen,
+    split_by_screen: !!r.split_by_screen, demo_mode: !!r.demo_mode,
     report_status: r.report_status || "to_do", board_ids: JSON.parse(r.board_ids || "[]"), from_board: !!r.board_key,
   };
 }

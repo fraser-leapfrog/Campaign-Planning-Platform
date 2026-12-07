@@ -236,7 +236,7 @@ export async function handleShareAdmin(request, env, pathname) {
       try { b = await request.json(); } catch (_) { throw new HttpError("Bad JSON", 400); }
       const password = typeof b.password === "string" ? b.password.trim() : "";
       if (password && password.length < 6) throw new HttpError("Use at least 6 characters for the password.", 400);
-      if (b.enabled && !password && !row.share_password) throw new HttpError("Set a password for the client first.", 400);
+      if (b.enabled && !password && !row.share_password && !row.demo_mode) throw new HttpError("Set a password for the client first.", 400);
       let token = row.share_token || defaultSlug(row.client_name);
       if (typeof b.slug === "string" && b.slug.trim() && b.slug.trim().toLowerCase() !== token) {
         token = b.slug.trim().toLowerCase();
@@ -347,7 +347,8 @@ export async function handleClient(request, env, pathname) {
 
 async function clientApi(request, env, token, action, base) {
   const row = await env.DB.prepare("SELECT * FROM billboard_campaigns WHERE share_token=? AND share_enabled=1").bind(token).first();
-  if (!row || !row.share_password) throw new HttpError("This link isn't active. Please ask Leapfrog Advertising for a new one.", 404);
+  // demo_mode links (showcase campaigns) are open: no password, no session.
+  if (!row || (!row.share_password && !row.demo_mode)) throw new HttpError("This link isn't active. Please ask Leapfrog Advertising for a new one.", 404);
   const m = request.method;
 
   if (action === "/login") {
@@ -374,7 +375,7 @@ async function clientApi(request, env, token, action, base) {
   }
 
   if (m !== "GET") throw new HttpError("Not found", 404);
-  if (!(await hasSession(env, request, row))) return clientJson({ needs_password: true }, 401);
+  if (!row.demo_mode && !(await hasSession(env, request, row))) return clientJson({ needs_password: true }, 401);
 
   if (action === "/photo") {
     const p = await env.DB.prepare("SELECT data_url FROM billboard_photos WHERE campaign_id=?").bind(row.id).first();
@@ -391,7 +392,7 @@ async function clientApi(request, env, token, action, base) {
   const data = snap && status !== "upcoming" ? JSON.parse(snap.data) : null;   // nothing to show before the start
   return clientJson({
     client_name: row.client_name, start_date: row.start_date, end_date: row.end_date, today,
-    status, has_photo: hasPhoto,
+    status, has_photo: hasPhoto, open: !!row.demo_mode,   // open link: the page hides "Sign out"
     // Before the first refresh (or before the start date) there are no numbers yet.
     ...(data || { pending: true }),
     // A day that was "so far" when fetched is complete once it's in the past.

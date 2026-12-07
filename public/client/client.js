@@ -131,6 +131,9 @@ function render() {
   const d = data;
   document.title = `${d.client_name} · Campaign results · Leapfrog Advertising`;
   $("foot").hidden = false;
+  $("sign-out").hidden = !!d.open;
+  if (d.open) $("foot-plays").innerHTML = "<strong>Plays</strong> and <strong>time on screen</strong> are based on the screen's playback schedule.";
+  if ($("sign-out").previousSibling) $("sign-out").previousSibling.textContent = d.open ? "" : " · ";
   const totalDays = daysBetween(d.start_date, d.end_date) + 1;
   const range = `${niceDate(d.start_date, { year: d.start_date.slice(0, 4) !== d.end_date.slice(0, 4) })} – ${niceDate(d.end_date)}`;
   const pill = d.status === "live" ? `<span class="pill live">Live</span>`
