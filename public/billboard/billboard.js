@@ -21,6 +21,7 @@ const state = {
   selected: null,          // campaign id, or "new"
   form: null,              // the campaign being edited
   photo: null,             // data URL of the selected campaign's photo
+  focus: [50, 50],         // its focal point, % across / down (kept in view by every crop)
   art: { key: null, list: [], loading: false, error: null }, filter: "",
   data: null,              // { id, updated_at, through, raw, model }
   sources: null, sourcesLoading: false,
@@ -146,6 +147,7 @@ function select(id) {
   const c = state.campaigns.find((x) => x.id === id);
   state.form = c ? JSON.parse(JSON.stringify(c)) : blankForm();
   state.photo = null;
+  state.focus = [50, 50];
   state.filter = "";
   state.data = null;
   state.share = c ? { id: c.id, loading: true } : null;
@@ -153,7 +155,12 @@ function select(id) {
   loadArtworks();
   if (c) state.share.ready = loadShare(c.id);
   if (c && c.has_photo) {
-    api(`/campaigns/${c.id}/photo`).then((r) => { if (state.form.id === c.id) { state.photo = r.data_url; renderPhoto(); } })
+    api(`/campaigns/${c.id}/photo`).then((r) => {
+      if (state.form.id !== c.id) return;
+      state.photo = r.data_url;
+      state.focus = [Number(r.focus_x ?? 50), Number(r.focus_y ?? 50)];
+      renderPhoto();
+    })
       .catch(() => {});
   }
 }
@@ -582,8 +589,25 @@ function renderPhoto() {
   if (!el) return;
   const f = state.form;
   if (!f.id) { el.innerHTML = `<span class="field-hint">Save the campaign first, then add a photo for the report's front page.</span>`; return; }
+  const [fx, fy] = state.focus;
+  const pos = `object-position:${fx}% ${fy}%`;
   el.innerHTML = `<div class="bb-photo">
-      ${state.photo ? `<img src="${state.photo}" alt="Campaign photo" />` : ""}
+      ${state.photo ? `<div class="bb-focus-wrap">
+        <div class="bb-focus" id="bb-focus" role="slider" tabindex="0" aria-label="Photo focal point"
+          aria-valuetext="${Math.round(fx)}% across, ${Math.round(fy)}% down">
+          <img src="${state.photo}" alt="Campaign photo" draggable="false" />
+          <span class="bb-focus-dot" style="left:${fx}%; top:${fy}%"></span>
+        </div>
+        <span class="field-hint">Focal point: click or drag on the photo to choose the part that must stay in view
+          (arrow keys nudge it). The crops update as you go.</span>
+        <div class="bb-focus-previews">
+          <figure><div class="bb-crop" style="aspect-ratio:16/7"><img src="${state.photo}" alt="" style="${pos}" /></div>
+            <figcaption>Client page</figcaption></figure>
+          <figure><div class="bb-crop" style="aspect-ratio:16/9"><img src="${state.photo}" alt="" style="${pos}" /></div>
+            <figcaption>Client page on a phone</figcaption></figure>
+          <figure><div class="bb-crop" style="aspect-ratio:422/370"><img src="${state.photo}" alt="" style="${pos}" /></div>
+            <figcaption>PDF front page</figcaption></figure>
+        </div></div>` : ""}
       <div style="display:flex; flex-direction:column; gap:8px">
         <label class="btn btn-ghost" style="cursor:pointer; align-self:flex-start">${state.photo || f.has_photo ? "Replace photo" : "Add a photo"}
           <input type="file" accept="image/jpeg,image/png" id="bb-photo-file" hidden /></label>
@@ -591,6 +615,56 @@ function renderPhoto() {
         <span class="field-hint">A photo of the screen showing the advert, for the front page. Without one, the front page uses a layout with no photo.</span>
         <span class="bb-msg" id="bb-photo-msg"></span>
       </div></div>`;
+  wireFocus();
+}
+
+// Click/drag (or arrow keys) on the photo to move the focal point; saved when you let go.
+let focusSaveTimer = null;
+function wireFocus() {
+  const box = $("bb-focus");
+  if (!box) return;
+  const apply = () => {
+    const [x, y] = state.focus;
+    box.querySelector(".bb-focus-dot").style.left = `${x}%`;
+    box.querySelector(".bb-focus-dot").style.top = `${y}%`;
+    box.setAttribute("aria-valuetext", `${Math.round(x)}% across, ${Math.round(y)}% down`);
+    for (const img of $("bb-photo").querySelectorAll(".bb-crop img")) img.style.objectPosition = `${x}% ${y}%`;
+  };
+  const save = () => {
+    clearTimeout(focusSaveTimer);
+    focusSaveTimer = setTimeout(async () => {
+      const id = state.form.id;
+      try {
+        await api(`/campaigns/${id}/photo`, { method: "PATCH", body: { focus_x: state.focus[0], focus_y: state.focus[1] } });
+        if (state.form.id === id) setMsg("bb-photo-msg", "Focal point saved.");
+      } catch (e) { setMsg("bb-photo-msg", e.message, true); }
+    }, 250);
+  };
+  const fromEvent = (e) => {
+    const r = box.getBoundingClientRect();
+    const pct = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+    state.focus = [pct(((e.clientX - r.left) / r.width) * 100), pct(((e.clientY - r.top) / r.height) * 100)];
+    apply();
+  };
+  box.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    box.setPointerCapture(e.pointerId);
+    box.focus();
+    fromEvent(e);
+    const move = (ev) => fromEvent(ev);
+    const up = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); save(); };
+    box.addEventListener("pointermove", move);
+    box.addEventListener("pointerup", up);
+  });
+  box.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 10 : 2;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    state.focus = state.focus.map((v, i) => Math.min(100, Math.max(0, v + d[i])));
+    apply();
+    save();
+  });
 }
 
 function resizeImage(file, maxSide = 1600) {
@@ -616,6 +690,7 @@ async function uploadPhoto(file) {
     const dataUrl = await resizeImage(file);
     await api(`/campaigns/${f.id}/photo`, { method: "PUT", body: { data_url: dataUrl } });
     state.photo = dataUrl;
+    state.focus = [50, 50];   // a new photo starts centred
     f.has_photo = true;
     const c = savedCampaign(); if (c) c.has_photo = true;
     renderPhoto();
@@ -891,7 +966,7 @@ function onClick(e) {
     case "delete": deleteCampaign(); break;
     case "photo-remove":
       api(`/campaigns/${f.id}/photo`, { method: "DELETE" }).then(() => {
-        state.photo = null; f.has_photo = false;
+        state.photo = null; state.focus = [50, 50]; f.has_photo = false;
         const c = savedCampaign(); if (c) c.has_photo = false;
         renderPhoto();
       }).catch((err) => setMsg("bb-photo-msg", err.message, true));

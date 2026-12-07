@@ -133,6 +133,16 @@ async function ensureSchema(env) {
       if (!/duplicate column/i.test(String(e))) throw e;   // a parallel request added it first
     }
   }
+  // Photo focal point (0-100 % across / down): the part of the photo every crop keeps in view.
+  const photoCols = (await env.DB.prepare("PRAGMA table_info(billboard_photos)").all()).results.map((r) => r.name);
+  for (const col of ["focus_x", "focus_y"]) {
+    if (photoCols.includes(col)) continue;
+    try {
+      await env.DB.prepare(`ALTER TABLE billboard_photos ADD COLUMN ${col} REAL NOT NULL DEFAULT 50`).run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e))) throw e;
+    }
+  }
   await env.DB.prepare(
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_billboard_board_key ON billboard_campaigns(board_key)").run();
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM billboard_screens").first();
@@ -939,16 +949,29 @@ async function route(request, env, path, email) {
   if ((match = path.match(/^\/campaigns\/(\d+)\/photo$/))) {
     const id = Number(match[1]);
     if (m === "GET") {
-      const r = await env.DB.prepare("SELECT data_url FROM billboard_photos WHERE campaign_id=?").bind(id).first();
-      return r ? json({ data_url: r.data_url }) : json({ error: "no photo" }, 404);
+      const r = await env.DB.prepare("SELECT data_url, focus_x, focus_y FROM billboard_photos WHERE campaign_id=?").bind(id).first();
+      return r ? json({ data_url: r.data_url, focus_x: r.focus_x, focus_y: r.focus_y }) : json({ error: "no photo" }, 404);
     }
     if (m === "PUT") {
       const { data_url } = await body();
       if (!/^data:image\/(jpeg|png);base64,/.test(data_url || "")) throw new ApiError("Not an image", 400);
       if (data_url.length > 1_800_000) throw new ApiError("Photo too large (keep it under about 1.3 MB)", 413);
-      await env.DB.prepare(`INSERT INTO billboard_photos (campaign_id, data_url, updated_at) VALUES (?,?,?)
-        ON CONFLICT(campaign_id) DO UPDATE SET data_url=excluded.data_url, updated_at=excluded.updated_at`)
+      // A new photo starts with its focal point in the middle.
+      await env.DB.prepare(`INSERT INTO billboard_photos (campaign_id, data_url, updated_at, focus_x, focus_y) VALUES (?,?,?,50,50)
+        ON CONFLICT(campaign_id) DO UPDATE SET data_url=excluded.data_url, updated_at=excluded.updated_at, focus_x=50, focus_y=50`)
         .bind(id, data_url, new Date().toISOString()).run();
+      return json({ ok: true });
+    }
+    if (m === "PATCH") {   // { focus_x, focus_y }: move the focal point only
+      const b = await body();
+      const pct = (v) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) throw new ApiError("Focal point must be a number", 400);
+        return Math.round(Math.min(100, Math.max(0, n)) * 10) / 10;
+      };
+      const r = await env.DB.prepare("UPDATE billboard_photos SET focus_x=?, focus_y=?, updated_at=? WHERE campaign_id=?")
+        .bind(pct(b.focus_x), pct(b.focus_y), new Date().toISOString(), id).run();
+      if (!r.meta.changes) throw new ApiError("Add a photo first", 404);
       return json({ ok: true });
     }
     if (m === "DELETE") {

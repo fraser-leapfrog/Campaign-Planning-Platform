@@ -80,7 +80,8 @@ async function load() {
   const body = await res.json().catch(() => ({}));
   if (res.status === 401) { data = null; signIn(); return; }
   if (!res.ok) { data = null; notice("This link isn't active", body.error || "Please ask Leapfrog Advertising for a new link."); return; }
-  const same = data && data.fetched_at === body.fetched_at && data.status === body.status && data.today === body.today;
+  const same = data && data.fetched_at === body.fetched_at && data.status === body.status && data.today === body.today
+    && data.photo_v === body.photo_v;
   data = body;
   if (same) {   // nothing new: just refresh the "Updated … ago" line, don't redraw (keeps the scroll position)
     const upd = $("top-right").querySelector("div");
@@ -152,7 +153,9 @@ function render() {
       <p class="eyebrow">${d.status === "complete" ? "Final campaign results" : "Live campaign results"}</p>
       <h1>${esc(d.client_name)}</h1>
       <p class="dates">${esc(range)}</p>${progress}</section>`;
-  const photo = d.has_photo ? `<div class="hero-photo"><img src="${API}/photo" alt="Your campaign on screen" loading="lazy"></div>` : "";
+  const [fx, fy] = (d.photo_focus || [50, 50]).map(Number);
+  const photo = d.has_photo ? `<div class="hero-photo"><img src="${API}/photo?v=${Number(d.photo_v) || 0}" alt="Your campaign on screen"
+      loading="lazy" style="object-position:${fx}% ${fy}%"></div>` : "";
 
   if (d.status === "upcoming") {
     $("app").innerHTML = `${hero}${photo}<div class="card"><h2>Starting soon</h2>

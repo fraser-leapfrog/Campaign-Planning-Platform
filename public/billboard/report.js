@@ -36,7 +36,7 @@ function perfTable(rows) {
       <td>${fmtInt(r.plays)}</td><td>${fmtHMS(r.airtime_s)}</td></tr>`).join("")}</tbody></table>`;
 }
 
-function buildSlides(model, photo) {
+function buildSlides(model, photo, focus = [50, 50]) {
   const c = model.campaign;
   const t = model.totals();
   const footfall = model.includeFootfall && t.impressions !== null;
@@ -57,7 +57,7 @@ function buildSlides(model, photo) {
   headline.rows = headline.rows.slice(0, 4);
   out.push(`<div class="slide cover${photo ? "" : " nophoto"}">
     ${header(`${c.client_name} | Campaign Ads Report`, true)}
-    ${photo ? `<div class="photo" style="background-image:url('${photo}')"></div>` : ""}
+    ${photo ? `<div class="photo" style="background-image:url('${photo}'); background-position:${Number(focus[0])}% ${Number(focus[1])}%"></div>` : ""}
     <div class="headline"><div class="num">${headline.value}</div><div class="label">${esc(headline.label)}</div>
       ${headline.sub ? `<div class="sub">${esc(headline.sub)}</div>` : ""}</div>
     <div class="locations${headline.rows.length > 3 ? " compact" : ""}">
@@ -160,10 +160,12 @@ async function main() {
   ]);
   const raw = await dataRes.json();
   if (!dataRes.ok) throw new Error(raw.error || `HTTP ${dataRes.status}`);
-  const photo = photoRes.ok ? (await photoRes.json()).data_url : null;
+  const photoJson = photoRes.ok ? await photoRes.json() : null;
+  const photo = photoJson ? photoJson.data_url : null;
+  const focus = photoJson ? [photoJson.focus_x ?? 50, photoJson.focus_y ?? 50] : [50, 50];
   const model = buildModel(raw);
 
-  $("slides").innerHTML = buildSlides(model, photo);
+  $("slides").innerHTML = buildSlides(model, photo, focus);
   // On screen, shrink the 1280px-wide slides to fit narrow windows (printing ignores this).
   const fit = () => { $("slides").style.zoom = String(Math.min(1, (window.innerWidth - 32) / 1280)); };
   fit();

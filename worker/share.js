@@ -387,12 +387,15 @@ async function clientApi(request, env, token, action, base) {
 
   const today = todayLondon();
   const snap = await env.DB.prepare("SELECT data FROM billboard_snapshots WHERE campaign_id=? AND data IS NOT NULL").bind(row.id).first();
-  const hasPhoto = !!(await env.DB.prepare("SELECT 1 AS x FROM billboard_photos WHERE campaign_id=?").bind(row.id).first());
+  const photo = await env.DB.prepare("SELECT focus_x, focus_y, updated_at FROM billboard_photos WHERE campaign_id=?").bind(row.id).first();
+  const hasPhoto = !!photo;
   const status = campaignStatus(row, today);
   const data = snap && status !== "upcoming" ? JSON.parse(snap.data) : null;   // nothing to show before the start
   return clientJson({
     client_name: row.client_name, start_date: row.start_date, end_date: row.end_date, today,
-    status, has_photo: hasPhoto, open: !!row.demo_mode,   // open link: the page hides "Sign out"
+    status, has_photo: hasPhoto, open: !!row.demo_mode,
+    photo_focus: photo ? [photo.focus_x ?? 50, photo.focus_y ?? 50] : null,
+    photo_v: photo ? Date.parse(photo.updated_at) || 0 : null,   // in the photo URL, so a replaced photo isn't served from cache   // open link: the page hides "Sign out"
     // Before the first refresh (or before the start date) there are no numbers yet.
     ...(data || { pending: true }),
     // A day that was "so far" when fetched is complete once it's in the past.
