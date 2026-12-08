@@ -8,6 +8,7 @@
 //   POST /api/cariad/leads/:id/retry               -> /dashboard/api/leads/:id/retry
 //   POST /api/cariad/leads/:id/mark-booked         -> /dashboard/api/leads/:id/mark-booked
 //   GET  /api/cariad/export.csv?from=&to=&form=&ad= -> /dashboard/export.csv
+//   GET  /api/cariad/export-bookings.csv?from=&to=  -> /dashboard/export-bookings.csv (website bookings)
 //
 // Config (wrangler secret put ... --name campaign-planning-platform; type Secret so Git deploys keep it): CARIAD_DASHBOARD_URL (e.g. https://cariad-lead-booker.<sub>.workers.dev)
 // and CARIAD_DASHBOARD_PASSWORD (the Cariad Worker's DASHBOARD_PASSWORD). Until both are set the
@@ -33,6 +34,7 @@ export async function handleCariad(request, env, pathname) {
 
   if (request.method === "GET" && pathname === "/api/cariad/leads") return forward(env, base, `/dashboard/api/leads${qs}`);
   if (request.method === "GET" && pathname === "/api/cariad/export.csv") return forward(env, base, `/dashboard/export.csv${qs}`);
+  if (request.method === "GET" && pathname === "/api/cariad/export-bookings.csv") return forward(env, base, `/dashboard/export-bookings.csv${qs}`);
 
   const m = pathname.match(/^\/api\/cariad\/leads\/(\d{1,12})\/(events|retry|mark-booked)$/);
   if (m && m[2] === "events" && request.method === "GET") return forward(env, base, `/dashboard/api/leads/${m[1]}/events`);

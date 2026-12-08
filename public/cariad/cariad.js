@@ -19,6 +19,7 @@ const EVENTS = {
   admin_alerted: "Admin alerted by email", error: "Error", unstuck: "Restarted after a stall",
   manual_retry: "Retry requested from the dashboard", manual_mark_booked: "Marked as booked from the dashboard",
 };
+const CHANNEL = { meta_ad: "Meta ad", other_campaign: "Other campaign", direct: "No ad tracked", lead_form: "Lead form" };
 const RANGES = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["0", "All time"]];
 const statusLabel = (s) => STATUS[s] || s;
 const eventLabel = (t) => (t && t.startsWith("status:") ? "Status → " + statusLabel(t.slice(7)) : EVENTS[t] || t || "");
@@ -47,6 +48,7 @@ const pill = (s) => el("span", { class: "cr-pill cr-s-" + s }, statusLabel(s));
 const state = {
   range: "30", from: londonDay(29), to: londonDay(0), form: "", ad: "",
   leads: [], stats: null, forms: [], ads: [], followupHours: 48, truncatedAt: 0,
+  bookings: [], webStats: null, webFilter: null, environment: null,
   statusFilter: null, loading: false, error: null, notConnected: null, updatedAt: null, openId: null,
 };
 
@@ -74,7 +76,8 @@ function build() {
         el("label", { class: "cr-field" }, el("span", {}, "Form"), el("select", { id: "cr-form" }, el("option", { value: "" }, "All forms"))),
         el("label", { class: "cr-field" }, el("span", {}, "Ad"), el("select", { id: "cr-ad" }, el("option", { value: "" }, "All ads"))),
         el("div", { class: "cr-actions" },
-          el("a", { class: "btn btn-ghost", id: "cr-export", href: "#", download: "" }, "Export CSV"),
+          el("a", { class: "btn btn-ghost", id: "cr-export", href: "#", download: "" }, "Leads CSV"),
+          el("a", { class: "btn btn-ghost", id: "cr-export-web", href: "#", download: "" }, "Website CSV"),
           el("button", { type: "button", class: "btn btn-ghost", id: "cr-refresh" }, "Refresh")))),
     el("div", { id: "cr-banner", class: "cr-banner", role: "alert", hidden: "" }),
     el("div", { id: "cr-body" }),
@@ -130,6 +133,7 @@ async function load() {
     state.leads = data.leads; state.stats = data.stats; state.forms = data.forms; state.ads = data.ads;
     state.followupHours = data.followupHours;
     state.truncatedAt = data.leads.length >= data.limit ? data.limit : 0;
+    state.bookings = data.bookings || []; state.webStats = data.websiteStats || null; state.environment = data.environment || null;
     state.updatedAt = new Date().toISOString();
   } catch (e) {
     state.error = e.message;
@@ -145,6 +149,7 @@ function renderChrome() {
   fillSelect($("cr-form"), state.forms, "All forms", state.form);
   fillSelect($("cr-ad"), state.ads, "All ads", state.ad);
   $("cr-export").href = "/api/cariad/export.csv" + query();
+  $("cr-export-web").href = "/api/cariad/export-bookings.csv" + query();
   $("cr-refresh").disabled = state.loading;
   $("cr-refresh").textContent = state.loading ? "Loading…" : "Refresh";
   const banner = $("cr-banner");
@@ -164,7 +169,57 @@ function render() {
   const body = $("cr-body");
   if (state.notConnected) return body.replaceChildren(notConnected(state.notConnected));
   if (!state.stats) return body.replaceChildren(el("div", { class: "chart-card cr-empty" }, state.loading ? "Loading…" : "No data yet."));
-  body.replaceChildren(renderStats(state.stats), renderTable());
+  const env = state.environment
+    ? el("div", { class: "cr-env" }, el("strong", {}, state.environment.toUpperCase() + " COPY"), " Demo and test bookings, not Cariad's live data.")
+    : null;
+  body.replaceChildren(...[env,
+    el("h3", { class: "cr-section" }, "All bookings from ads"), renderAdStats(),
+    el("h3", { class: "cr-section" }, "Facebook lead forms"), renderStats(state.stats), renderTable(),
+    el("h3", { class: "cr-section" }, "Website bookings"),
+    el("p", { class: "cr-note" }, "Bookings made on the YouCanBookMe page from the website, sorted by the ad they came from. The form and ad filters only apply to lead forms."),
+    renderWeb()].filter(Boolean));
+}
+
+function renderAdStats() {
+  const s = state.stats, w = state.webStats || { total: 0, metaAd: 0, otherCampaign: 0, direct: 0 };
+  const lead = s.booked + s.rebooked;
+  const card = (key, label, value, sub) =>
+    el("button", {
+      type: "button", class: "cr-kpi", "aria-pressed": String(state.webFilter === key),
+      onclick: () => { state.webFilter = state.webFilter === key ? null : key; render(); },
+    }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), el("div", { class: "s" }, sub));
+  return el("section", { class: "cr-kpis", "aria-label": "Bookings from ads" },
+    el("div", { class: "cr-kpi cr-total" },
+      el("div", { class: "v" }, String(lead + w.metaAd)), el("div", { class: "l" }, "All ad bookings"),
+      el("div", { class: "s" }, `${lead} from lead forms · ${w.metaAd} on the website`)),
+    card("meta_ad", "Website: Meta ads", String(w.metaAd), "booked after clicking an ad"),
+    card("other_campaign", "Website: other campaigns", String(w.otherCampaign), "Google, email and other tagged links"),
+    card("direct", "Website: no ad tracked", String(w.direct), "organic, direct or untagged"));
+}
+
+function renderWeb() {
+  const rows = state.bookings.filter((b) => !state.webFilter || b.channel === state.webFilter);
+  const camps = (state.webStats ? state.webStats.campaigns : []).filter((c) => !state.webFilter || c.channel === state.webFilter);
+  const count = rows.length + (rows.length === 1 ? " website booking" : " website bookings") + (state.webFilter ? " (filtered by the card above)" : "");
+  return el("div", { class: "chart-card cr-table-card" },
+    el("div", { class: "chart-card-head" }, el("h2", {}, "Website bookings"), el("span", { class: "cr-muted" }, count)),
+    camps.length ? el("div", { class: "cr-campaigns" }, el("span", { class: "cr-muted" }, "By campaign"),
+      camps.map((c) => el("span", { class: "cr-camp" }, c.campaign, el("b", {}, String(c.bookings))))) : null,
+    rows.length
+      ? el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table cr-web" },
+          el("thead", {}, el("tr", {}, ["Booked", "Name", "Contact", "Appointment", "Source", "Campaign / ad"].map((h) => el("th", {}, h)))),
+          el("tbody", {}, rows.map((b) => el("tr", {},
+            el("td", { "data-label": "Booked" }, el("div", {}, fmt(b.received_at))),
+            el("td", { "data-label": "Name" }, el("div", {}, b.anonymised_at ? el("span", { class: "cr-muted" }, "Removed (retention)") : b.name || "–")),
+            el("td", { "data-label": "Contact" }, el("div", {},
+              b.phone ? el("div", {}, el("a", { href: "tel:" + b.phone }, b.phone)) : null,
+              b.email ? el("div", { class: "cr-muted" }, el("a", { href: "mailto:" + b.email }, b.email)) : null)),
+            el("td", { "data-label": "Appointment" }, el("div", {}, b.starts_at ? fmt(b.starts_at, true) : "–")),
+            el("td", { "data-label": "Source" }, el("div", {}, el("span", { class: "cr-pill cr-c-" + b.channel }, CHANNEL[b.channel] || b.channel))),
+            el("td", { "data-label": "Campaign / ad" }, el("div", {},
+              b.utm_campaign || (b.utm_source ? el("span", { class: "cr-muted" }, b.utm_source) : "–"),
+              b.utm_content ? el("div", { class: "cr-muted" }, b.utm_content) : null)))))))
+      : el("div", { class: "cr-empty" }, "No website bookings in these dates."));
 }
 
 function notConnected(info) {
