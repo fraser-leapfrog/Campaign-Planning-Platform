@@ -14,3 +14,10 @@ database_id = "7eafecaa-e354-4182-a438-b3327006c591"
 # Notifications: every 15 minutes check screens/JamBoxes and campaign rules (worker/notifications.js)
 [triggers]
 crons = ["*/15 * * * *"]
+
+# Analytics → Cariad: talk to the Cariad lead booker Worker (same Cloudflare account) directly.
+# A plain fetch() to another workers.dev Worker on the same account is refused with a 404
+# (Cloudflare error 1042), so worker/cariad.js uses this binding when it's there.
+[[services]]
+binding = "CARIAD"
+service = "cariad-lead-booker"

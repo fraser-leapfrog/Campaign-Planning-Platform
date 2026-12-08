@@ -6,7 +6,7 @@
 
 const TZ = "Europe/London";
 const STATUS = {
-  received: "Received", processing: "Working on it", booked: "Booked", rebook_emailed: "Re-book emailed",
+  received: "Received", processing: "Working on it", booked: "Booked", rebook_emailed: "Booking link emailed",
   rebooked: "Re-booked", staff_alerted: "Staff alerted", error: "Error",
 };
 const EVENTS = {
@@ -14,7 +14,7 @@ const EVENTS = {
   time_unreadable: "Couldn't read the requested time", time_in_past: "Requested time had already passed",
   ycbm_intent_started: "Started a booking in YouCanBookMe", slot_unavailable: "Requested slot isn't free",
   slot_taken_at_confirm: "Slot was taken while booking", ycbm_booked: "Booked in YouCanBookMe",
-  rebook_email_sent: "Re-book email sent", ycbm_rebooked: "They booked themselves (YouCanBookMe)",
+  rebook_email_sent: "Re-book email sent", booking_link_sent: "Booking link emailed", ycbm_rebooked: "They booked themselves (YouCanBookMe)",
   staff_alert_sent: "Staff asked to follow up", staff_alert_failed: "Staff email failed (will retry)",
   admin_alerted: "Admin alerted by email", error: "Error", unstuck: "Restarted after a stall",
   manual_retry: "Retry requested from the dashboard", manual_mark_booked: "Marked as booked from the dashboard",

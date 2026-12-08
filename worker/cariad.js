@@ -69,7 +69,11 @@ async function forward(env, base, path, method = "GET") {
   if (method === "POST") headers["X-Requested-With"] = "dashboard";
   let res;
   try {
-    res = await fetch(base + path, { method, headers, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // Same-account workers.dev Workers can't fetch each other (404, error 1042): use the service
+    // binding for the real Worker, plain fetch for a local `wrangler dev` URL.
+    const local = /^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(base);
+    const send = env.CARIAD && !local ? (u, init) => env.CARIAD.fetch(u, init) : fetch;
+    res = await send(base + path, { method, headers, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
     return noStore(json({ error: "unreachable", detail: e.name === "TimeoutError" ? "timed out" : "network error" }, 502));
   }
