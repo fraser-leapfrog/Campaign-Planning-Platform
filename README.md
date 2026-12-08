@@ -1,6 +1,6 @@
 # The Pond: Leapfrog Advertising's internal platform
 
-_The Pond_ is the platform's name (header, browser tab, favicon `public/icon.png`): Campaign Board, Marketing Planner and Billboard Reporting.
+_The Pond_ is the platform's name (header, browser tab, favicon `public/icon.png`): Campaign Board, Marketing Planner, Billboard Reporting and Analytics (Website, Cariad Mortgage Solutions).
 
 A Cloudflare Worker (static assets + a small API + D1 database) showing the
 same Campaign Board, with shared, synced data instead of per-browser
@@ -287,3 +287,38 @@ browser pop-ups while the app is open.
 
 Campaign rules run whenever someone loads the app (cheap: database only) and every 15 minutes on the Cloudflare
 schedule (`[triggers]` in `wrangler.toml`), which also runs the Navori/Datajam checks.
+
+---
+
+## Analytics tab
+
+Top-level **Analytics** with one sub-tab per thing we measure:
+
+- **Website**: leapfrogadvertising.com visits, channels and conversions (`public/website/`,
+  `worker/website.js`).
+- **Cariad Mortgage Solutions**: Facebook lead ads that book straight into YouCanBookMe for
+  Cariad (`public/cariad/`, `worker/cariad.js`). The leads live in the separate
+  `cariad-lead-booker` Worker (`~/Downloads/cariad-lead-booker`) on Cariad's own Cloudflare account,
+  so `worker/cariad.js` proxies that Worker's password-protected `/dashboard/api/*` and
+  `/dashboard/export.csv`, adding the password server-side. Same figures, filters, lead timeline,
+  Retry / Mark as booked and CSV export as Cariad's own `/dashboard`.
+
+To connect it, once the Cariad Worker is deployed, add two **Secrets** (not Text variables, which
+Git deploys wipe) to this Worker:
+
+```bash
+npx wrangler secret put CARIAD_DASHBOARD_URL --name campaign-planning-platform
+```
+
+```bash
+npx wrangler secret put CARIAD_DASHBOARD_PASSWORD --name campaign-planning-platform
+```
+
+The URL is the Cariad Worker's address (https only, e.g. `https://cariad-lead-booker.<sub>.workers.dev`);
+the password is its `DASHBOARD_PASSWORD`. Until both are set the tab says "Not connected yet"; a
+wrong password or unreachable Worker shows its own message. The tab shows personal data (names,
+emails, phone numbers), so it relies on Cloudflare Access like the rest of The Pond.
+
+Local test: run the Cariad Worker (`npm run mock` and `npm run dev:mock` in its folder, port 8787),
+then this one with `--var DEV_LOCAL_EMAIL:local-test --var CARIAD_DASHBOARD_URL:http://localhost:8787
+--var CARIAD_DASHBOARD_PASSWORD:local-test-password`.

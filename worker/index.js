@@ -8,6 +8,7 @@ import { json, requireAccess, rowToJson, normaliseLoc } from "./utils.js";
 import { handleBillboard } from "./billboard.js";
 import { handleNotifications, runScheduledChecks } from "./notifications.js";
 import { handleWebsite } from "./website.js";
+import { handleCariad } from "./cariad.js";
 import { handleClient, handleShareAdmin, refreshDueShares } from "./share.js";
 
 export default {
@@ -67,6 +68,10 @@ export default {
     // Website — analytics for leapfrogadvertising.com (worker/website.js, web_* tables).
     const website = await handleWebsite(request, env, pathname);
     if (website) return website;
+
+    // Analytics → Cariad Mortgage Solutions: proxies the cariad-lead-booker Worker (worker/cariad.js).
+    const cariad = await handleCariad(request, env, pathname);
+    if (cariad) return cariad;
 
     // Notifications — the bell in the top bar (worker/notifications.js).
     const notes = await handleNotifications(request, env, pathname);

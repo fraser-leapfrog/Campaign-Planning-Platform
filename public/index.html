@@ -793,7 +793,7 @@
     <button class="tab-btn" role="tab" data-page="campaign" aria-selected="true">Campaign Board</button>
     <button class="tab-btn" role="tab" data-page="marketing" aria-selected="false">Marketing Planner</button>
     <button class="tab-btn" role="tab" data-page="billboard" aria-selected="false">Billboard Reporting</button>
-    <button class="tab-btn" role="tab" data-page="website" aria-selected="false">Website</button>
+    <button class="tab-btn" role="tab" data-page="analytics" aria-selected="false">Analytics</button>
   </div>
 
   <div id="view-campaign">
@@ -994,18 +994,22 @@
     <div id="bb-screens" hidden></div>
   </div>
 
-  <!-- Website: analytics for leapfrogadvertising.com (visits, channels, sources, conversions).
-       Logic lives in /website/website.js; API in worker/website.js; data written by the website's own Worker. -->
-  <div id="view-website" hidden>
+  <!-- Analytics: one tab per thing we measure.
+       Website = leapfrogadvertising.com (logic /website/website.js, API worker/website.js, data written by the website's own Worker).
+       Cariad Mortgage Solutions = Facebook lead auto-booking (logic /cariad/cariad.js, API worker/cariad.js, which
+       proxies the cariad-lead-booker Worker on Cariad's own Cloudflare account). -->
+  <div id="view-analytics-hub" hidden>
     <div class="page-head">
-      <p class="eyebrow">Website</p>
-      <h1>Website</h1>
-      <p>leapfrogadvertising.com: how many people visit, where they come from, and which visits turn into enquiries and guide downloads.</p>
+      <p class="eyebrow">Analytics</p>
+      <h1 id="ah-title">Website</h1>
+      <p id="ah-desc">leapfrogadvertising.com: how many people visit, where they come from, and which visits turn into enquiries and guide downloads.</p>
     </div>
-    <div class="tabs sub-tabs" id="web-subtabs" role="tablist" aria-label="Website section">
-      <button class="tab-btn" role="tab" data-web="analytics" aria-selected="true">Analytics</button>
+    <div class="tabs sub-tabs" id="ah-subtabs" role="tablist" aria-label="Analytics section">
+      <button class="tab-btn" role="tab" data-ah="website" aria-selected="true">Website</button>
+      <button class="tab-btn" role="tab" data-ah="cariad" aria-selected="false">Cariad Mortgage Solutions</button>
     </div>
-    <div id="web-analytics"></div>
+    <div id="view-website"><div id="web-analytics"></div></div>
+    <div id="view-cariad" hidden><div id="cariad-dashboard"></div></div>
   </div>
 </main>
 
@@ -1982,13 +1986,35 @@
     els.viewCampaign.hidden = view !== 'campaign';
     els.viewMarketing.hidden = view !== 'marketing';
     document.getElementById('view-billboard').hidden = view !== 'billboard';
-    document.getElementById('view-website').hidden = view !== 'website';
+    document.getElementById('view-analytics-hub').hidden = view !== 'analytics';
     // Re-render whichever Campaign Board sub-view (Board/Analytics) is currently selected.
     if (view === 'campaign' && !els.viewAnalytics.hidden) updateAnalytics();
     if (view === 'marketing') updateMarketing();
     if (view === 'billboard' && window.Billboard) window.Billboard.show();
-    if (view === 'website' && window.Website) window.Website.show();
-    document.title = `${btn.textContent.trim()} · The Pond`;
+    if (view === 'analytics') showAnalyticsHub();
+    else document.title = `${btn.textContent.trim()} · The Pond`;
+  });
+
+  // Analytics: Website / Cariad Mortgage Solutions sub-tabs. Each module renders into its own
+  // container and is only loaded when its tab is opened.
+  const AH_TABS = {
+    website: { title: 'Website', desc: 'leapfrogadvertising.com: how many people visit, where they come from, and which visits turn into enquiries and guide downloads.', show: () => window.Website && window.Website.show() },
+    cariad: { title: 'Cariad Mortgage Solutions', desc: 'Facebook lead ads that book straight into YouCanBookMe: what was booked automatically, who was emailed to re-book, and who still needs a call.', show: () => window.Cariad && window.Cariad.show() },
+  };
+  const ahSubtabs = document.getElementById('ah-subtabs');
+  function showAnalyticsHub(key) {
+    const sel = key || ahSubtabs.querySelector('[aria-selected="true"]').dataset.ah;
+    [...ahSubtabs.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.ah === sel)));
+    document.getElementById('view-website').hidden = sel !== 'website';
+    document.getElementById('view-cariad').hidden = sel !== 'cariad';
+    document.getElementById('ah-title').textContent = AH_TABS[sel].title;
+    document.getElementById('ah-desc').textContent = AH_TABS[sel].desc;
+    document.title = `${AH_TABS[sel].title} · Analytics · The Pond`;
+    AH_TABS[sel].show();
+  }
+  ahSubtabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab-btn');
+    if (btn) showAnalyticsHub(btn.dataset.ah);
   });
 
   // Board / Analytics — nested inside the Campaign Board tab, since both look at
@@ -3359,6 +3385,7 @@
   // Hooks for the notifications bell (/notifications/notifications.js).
   window.LeapfrogBoard = {
     showPage(page) {
+      if (page === 'website' || page === 'cariad') { this.showPage('analytics'); showAnalyticsHub(page); return; }
       const btn = els.pageTabs.querySelector(`[data-page="${page}"]`);
       if (btn && btn.getAttribute('aria-selected') !== 'true') btn.click();
     },
@@ -3386,6 +3413,8 @@
 <script type="module" src="/billboard/billboard.js"></script>
 <link rel="stylesheet" href="/website/website.css" />
 <script type="module" src="/website/website.js"></script>
+<link rel="stylesheet" href="/cariad/cariad.css" />
+<script type="module" src="/cariad/cariad.js"></script>
 
 </body>
 </html>
