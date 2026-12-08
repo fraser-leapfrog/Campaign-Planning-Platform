@@ -4,9 +4,11 @@
 // password-protected dashboard API, adding the password server-side so it never reaches the browser.
 //
 //   GET  /api/cariad/leads?from=&to=&form=&ad=     -> /dashboard/api/leads
+//   GET  /api/cariad/meta-conversions?from=&to=    -> /dashboard/api/meta-conversions (Meta's "Form Submissions - YCBM" count by ad)
 //   GET  /api/cariad/leads/:id/events              -> /dashboard/api/leads/:id/events
 //   POST /api/cariad/leads/:id/retry               -> /dashboard/api/leads/:id/retry
 //   POST /api/cariad/leads/:id/mark-booked         -> /dashboard/api/leads/:id/mark-booked
+//   POST /api/cariad/leads/:id/remove              -> /dashboard/api/leads/:id/remove
 //   GET  /api/cariad/export.csv?from=&to=&form=&ad= -> /dashboard/export.csv
 //   GET  /api/cariad/export-bookings.csv?from=&to=  -> /dashboard/export-bookings.csv (website bookings)
 //
@@ -33,10 +35,11 @@ export async function handleCariad(request, env, pathname) {
   const qs = filters.toString() ? `?${filters}` : "";
 
   if (request.method === "GET" && pathname === "/api/cariad/leads") return forward(env, base, `/dashboard/api/leads${qs}`);
+  if (request.method === "GET" && pathname === "/api/cariad/meta-conversions") return forward(env, base, `/dashboard/api/meta-conversions${qs}`);
   if (request.method === "GET" && pathname === "/api/cariad/export.csv") return forward(env, base, `/dashboard/export.csv${qs}`);
   if (request.method === "GET" && pathname === "/api/cariad/export-bookings.csv") return forward(env, base, `/dashboard/export-bookings.csv${qs}`);
 
-  const m = pathname.match(/^\/api\/cariad\/leads\/(\d{1,12})\/(events|retry|mark-booked)$/);
+  const m = pathname.match(/^\/api\/cariad\/leads\/(\d{1,12})\/(events|retry|mark-booked|remove)$/);
   if (m && m[2] === "events" && request.method === "GET") return forward(env, base, `/dashboard/api/leads/${m[1]}/events`);
   if (m && m[2] !== "events" && request.method === "POST") {
     // A custom header can't be sent cross-site without a CORS preflight (which we never allow),

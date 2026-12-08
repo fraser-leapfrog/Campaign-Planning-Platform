@@ -53,6 +53,7 @@
 #view-cariad .cr-campaigns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
 #view-cariad .cr-camp { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); }
 #view-cariad .cr-camp b { margin-left: 6px; font-variant-numeric: tabular-nums; }
+#view-cariad .cr-meta { cursor: default; }
 #view-cariad .cr-table.cr-web tbody tr { cursor: default; }
 #view-cariad .cr-c-meta_ad { background: color-mix(in srgb, var(--st-blue) 14%, var(--surface)); color: var(--st-blue); }
 #view-cariad .cr-c-other_campaign { background: color-mix(in srgb, var(--st-violet) 14%, var(--surface)); color: var(--st-violet); }
@@ -108,6 +109,8 @@ body.cr-locked { overflow: hidden; }
 #view-cariad .cr-drawer dt { color: var(--text-muted); }
 #view-cariad .cr-drawer dd { margin: 0; overflow-wrap: anywhere; }
 #view-cariad .cr-drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+#view-cariad .cr-drawer-actions .cr-remove { margin-left: auto; color: var(--st-red); }
+#view-cariad .cr-drawer-actions .cr-remove:hover { border-color: var(--st-red); }
 #view-cariad .cr-err {
   background: color-mix(in srgb, var(--st-red) 10%, var(--surface)); color: var(--st-red);
   padding: 10px 12px; border-radius: var(--radius-s); font-size: 13px; margin-bottom: 16px; overflow-wrap: anywhere;

@@ -135,6 +135,7 @@ async function load() {
     state.truncatedAt = data.leads.length >= data.limit ? data.limit : 0;
     state.bookings = data.bookings || []; state.webStats = data.websiteStats || null; state.environment = data.environment || null;
     state.updatedAt = new Date().toISOString();
+    loadMeta();
   } catch (e) {
     state.error = e.message;
   } finally {
@@ -142,6 +143,27 @@ async function load() {
     renderChrome(); render();
   }
 }
+
+// Meta's own count of the "Form Submissions - YCBM" conversion, by ad. Separate from load() so a
+// slow or refused Meta call never holds up the leads.
+let metaSeq = 0;
+async function loadMeta() {
+  const seq = ++metaSeq;
+  state.meta = null;
+  const p = new URLSearchParams();
+  for (const k of ["from", "to"]) if (state[k]) p.set(k, state[k]);
+  let data;
+  try {
+    const res = await fetch("/api/cariad/meta-conversions" + (p.toString() ? "?" + p : ""), { headers: { Accept: "application/json" }, cache: "no-store" });
+    data = res.ok ? await res.json() : { available: false, reason: "The server said " + res.status };
+  } catch (e) {
+    data = { available: false, reason: e.message };
+  }
+  if (seq !== metaSeq) return;
+  state.meta = data;
+  if (state.stats && !state.notConnected) render();
+}
+const gbp = (n) => "£" + Number(n).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ----------------------------------------------------------------------------- render
 function renderChrome() {
@@ -194,17 +216,32 @@ function renderAdStats() {
       el("div", { class: "s" }, `${lead} from lead forms · ${w.metaAd} on the website`)),
     card("meta_ad", "Website: Meta ads", String(w.metaAd), "booked after clicking an ad"),
     card("other_campaign", "Website: other campaigns", String(w.otherCampaign), "Google, email and other tagged links"),
-    card("direct", "Website: no ad tracked", String(w.direct), "organic, direct or untagged"));
+    card("direct", "Website: no ad tracked", String(w.direct), "organic, direct or untagged"),
+    metaCard());
+}
+
+function metaCard() {
+  const m = state.meta;
+  const name = (m && m.name) || "Form Submissions - YCBM";
+  const value = !m ? "…" : m.available ? String(m.total) : "–";
+  const sub = !m ? "asking Meta…" : m.available
+    ? (m.costPer !== null ? gbp(m.costPer) + " each · " : "") + gbp(m.spend) + " spent"
+    : m.reason;
+  return el("div", { class: "cr-kpi cr-meta", title: "Meta's own count from Ads Manager, using each ad set's attribution setting. It can differ from the bookings YCBM sends us." },
+    el("div", { class: "v" }, value), el("div", { class: "l" }, "Meta: " + name), el("div", { class: "s" }, sub));
 }
 
 function renderWeb() {
   const rows = state.bookings.filter((b) => !state.webFilter || b.channel === state.webFilter);
   const camps = (state.webStats ? state.webStats.campaigns : []).filter((c) => !state.webFilter || c.channel === state.webFilter);
+  const metaAds = state.meta && state.meta.available ? state.meta.byAd.filter((a) => a.conversions > 0) : [];
   const count = rows.length + (rows.length === 1 ? " website booking" : " website bookings") + (state.webFilter ? " (filtered by the card above)" : "");
   return el("div", { class: "chart-card cr-table-card" },
     el("div", { class: "chart-card-head" }, el("h2", {}, "Website bookings"), el("span", { class: "cr-muted" }, count)),
     camps.length ? el("div", { class: "cr-campaigns" }, el("span", { class: "cr-muted" }, "By campaign"),
       camps.map((c) => el("span", { class: "cr-camp" }, c.campaign, el("b", {}, String(c.bookings))))) : null,
+    metaAds.length ? el("div", { class: "cr-campaigns" }, el("span", { class: "cr-muted" }, "Meta's count by ad"),
+      metaAds.map((a) => el("span", { class: "cr-camp", title: a.campaignName }, a.adName, el("b", {}, String(a.conversions))))) : null,
     rows.length
       ? el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table cr-web" },
           el("thead", {}, el("tr", {}, ["Booked", "Name", "Contact", "Appointment", "Source", "Campaign / ad"].map((h) => el("th", {}, h)))),
@@ -326,6 +363,12 @@ function renderLead({ lead: l, events }) {
       onclick: () => { if (confirm("Mark this lead as booked? Do this if they've booked but the dashboard missed it.")) act(l.id, "mark-booked", "Saving…"); },
     }, "Mark as booked"));
   }
+  if (l.status !== "processing") {
+    actions.append(el("button", {
+      type: "button", class: "btn btn-ghost cr-remove",
+      onclick: () => { if (confirm("Permanently remove this lead and its details from the dashboard? This can't be undone. It won't delete it from Meta's Leads Center.")) act(l.id, "remove", "Removing…"); },
+    }, "Remove lead"));
+  }
   $("cr-d-body").replaceChildren(
     el("dl", {},
       row("Status", pill(l.status)),
@@ -365,6 +408,11 @@ async function act(id, action, busy) {
     const res = await fetch(`/api/cariad/leads/${id}/${action}`, { method: "POST", headers: { "X-Requested-With": "pond" } });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "The server said " + res.status);
+    if (action === "remove") {
+      closeLead();
+      await load();
+      return;
+    }
     if (action === "retry") await new Promise((r) => setTimeout(r, 1500));
     await Promise.all([load(), openLead(id)]);
   } catch (e) {
