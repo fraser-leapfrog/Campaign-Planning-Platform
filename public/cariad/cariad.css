@@ -64,7 +64,7 @@
 #view-cariad .cr-s-rebook_emailed { background: color-mix(in srgb, var(--st-blue) 14%, var(--surface)); color: var(--st-blue); }
 #view-cariad .cr-s-staff_alerted { background: color-mix(in srgb, var(--st-orange) 16%, var(--surface)); color: var(--st-orange); }
 #view-cariad .cr-s-error { background: color-mix(in srgb, var(--st-red) 14%, var(--surface)); color: var(--st-red); }
-#view-cariad .cr-s-received, #view-cariad .cr-s-processing { background: var(--surface-2); color: var(--st-gray); }
+#view-cariad .cr-s-received, #view-cariad .cr-s-processing, #view-cariad .cr-s-imported { background: var(--surface-2); color: var(--st-gray); }
 
 /* lead table */
 #view-cariad .cr-table-card { padding-bottom: 6px; }

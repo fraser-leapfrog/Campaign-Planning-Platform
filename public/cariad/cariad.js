@@ -7,7 +7,7 @@
 const TZ = "Europe/London";
 const STATUS = {
   received: "Received", processing: "Working on it", booked: "Booked", rebook_emailed: "Booking link emailed",
-  rebooked: "Re-booked", staff_alerted: "Staff alerted", error: "Error",
+  rebooked: "Re-booked", staff_alerted: "Staff alerted", error: "Error", imported: "Added from Meta (before go-live)",
 };
 const EVENTS = {
   webhook_received: "Lead arrived from Facebook", queued: "Queued", meta_fetched: "Answers fetched from Facebook",
@@ -17,7 +17,7 @@ const EVENTS = {
   rebook_email_sent: "Re-book email sent", booking_link_sent: "Booking link emailed", ycbm_rebooked: "They booked themselves (YouCanBookMe)",
   staff_alert_sent: "Staff asked to follow up", staff_alert_failed: "Staff email failed (will retry)",
   admin_alerted: "Admin alerted by email", error: "Error", unstuck: "Restarted after a stall",
-  manual_retry: "Retry requested from the dashboard", manual_mark_booked: "Marked as booked from the dashboard",
+  manual_retry: "Retry requested from the dashboard", manual_mark_booked: "Marked as booked from the dashboard", imported_from_meta: "Added from Meta afterwards (came in before go-live, so not emailed)",
 };
 const CHANNEL = { meta_ad: "Meta ad", other_campaign: "Other campaign", direct: "No ad tracked", lead_form: "Lead form" };
 const RANGES = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["0", "All time"]];
@@ -320,7 +320,7 @@ function renderLead({ lead: l, events }) {
   const row = (k, v) => (v ? [el("dt", {}, k), el("dd", {}, v)] : []);
   const actions = el("div", { class: "cr-drawer-actions" });
   if (l.status === "error") actions.append(el("button", { type: "button", class: "btn btn-primary", onclick: () => act(l.id, "retry", "Retrying…") }, "Retry now"));
-  if (["rebook_emailed", "staff_alerted", "error"].includes(l.status)) {
+  if (["rebook_emailed", "staff_alerted", "error", "imported"].includes(l.status)) {
     actions.append(el("button", {
       type: "button", class: "btn btn-ghost",
       onclick: () => { if (confirm("Mark this lead as booked? Do this if they've booked but the dashboard missed it.")) act(l.id, "mark-booked", "Saving…"); },
