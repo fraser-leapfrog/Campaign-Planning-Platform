@@ -195,28 +195,20 @@ function render() {
     ? el("div", { class: "cr-env" }, el("strong", {}, state.environment.toUpperCase() + " COPY"), " Demo and test bookings, not Cariad's live data.")
     : null;
   body.replaceChildren(...[env,
-    el("h3", { class: "cr-section" }, "All bookings from ads"), renderAdStats(),
+    el("h3", { class: "cr-section" }, "Bookings"), renderAdStats(),
     el("h3", { class: "cr-section" }, "Facebook lead forms"), renderStats(state.stats), renderTable(),
     el("h3", { class: "cr-section" }, "Website bookings"),
-    el("p", { class: "cr-note" }, "Bookings made on the YouCanBookMe page from the website, sorted by the ad they came from. The form and ad filters only apply to lead forms."),
+    el("p", { class: "cr-note" }, "Everyone who booked on the YouCanBookMe page without coming through a lead form. The form and ad filters only apply to lead forms."),
     renderWeb()].filter(Boolean));
 }
 
 function renderAdStats() {
-  const s = state.stats, w = state.webStats || { total: 0, metaAd: 0, otherCampaign: 0, direct: 0 };
-  const lead = s.booked + s.rebooked;
-  const card = (key, label, value, sub) =>
-    el("button", {
-      type: "button", class: "cr-kpi", "aria-pressed": String(state.webFilter === key),
-      onclick: () => { state.webFilter = state.webFilter === key ? null : key; render(); },
-    }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), el("div", { class: "s" }, sub));
-  return el("section", { class: "cr-kpis", "aria-label": "Bookings from ads" },
-    el("div", { class: "cr-kpi cr-total" },
-      el("div", { class: "v" }, String(lead + w.metaAd)), el("div", { class: "l" }, "All ad bookings"),
-      el("div", { class: "s" }, `${lead} from lead forms · ${w.metaAd} on the website`)),
-    card("meta_ad", "Website: Meta ads", String(w.metaAd), "booked after clicking an ad"),
-    card("other_campaign", "Website: other campaigns", String(w.otherCampaign), "Google, email and other tagged links"),
-    card("direct", "Website: no ad tracked", String(w.direct), "organic, direct or untagged"),
+  const s = state.stats, w = state.webStats || { total: 0 };
+  const card = (label, value, sub) =>
+    el("div", { class: "cr-kpi cr-meta" }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), el("div", { class: "s" }, sub));
+  return el("section", { class: "cr-kpis", "aria-label": "Bookings" },
+    card("Lead form bookings", String(s.booked + s.rebooked), "from the Facebook lead forms"),
+    card("All website bookings", String(w.total), "booked on the YouCanBookMe page"),
     metaCard());
 }
 
