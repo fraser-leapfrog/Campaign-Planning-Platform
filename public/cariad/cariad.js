@@ -1,13 +1,13 @@
 // Analytics → Cariad Mortgage Solutions: Facebook lead ads that book straight into YouCanBookMe.
-// Same views as the cariad-lead-booker Worker's own /dashboard (figures, filters, lead table,
-// per-lead timeline, Retry / Mark as booked, CSV), restyled for The Pond.
+// Back-end view: the client report link + password, Meta's ad figures, our leads and
+// YouCanBookMe bookings, per-lead timeline, Retry / Mark as booked / Remove, CSV.
 // Data: /api/cariad/* (worker/cariad.js proxies the Cariad Worker). Loaded as a module by index.html;
 // the Analytics sub-tab handler calls window.Cariad.show() when the tab is opened.
 
 const TZ = "Europe/London";
 const STATUS = {
-  received: "Received", processing: "Working on it", booked: "Booked", rebook_emailed: "Booking link emailed",
-  rebooked: "Re-booked", staff_alerted: "Staff alerted", error: "Error", imported: "Added from Meta (before go-live)",
+  received: "Received", processing: "Working on it", booked: "Booked", rebook_emailed: "Link emailed",
+  rebooked: "Booked", staff_alerted: "Followed up", error: "Needs a look", imported: "Before go-live",
 };
 const EVENTS = {
   webhook_received: "Lead arrived from Facebook", queued: "Queued", meta_fetched: "Answers fetched from Facebook",
@@ -49,7 +49,7 @@ const state = {
   range: "30", from: londonDay(29), to: londonDay(0), form: "", ad: "",
   leads: [], stats: null, forms: [], ads: [], followupHours: 48, truncatedAt: 0,
   bookings: [], webStats: null, webFilter: null, environment: null,
-  statusFilter: null, loading: false, error: null, notConnected: null, updatedAt: null, openId: null,
+  statusFilter: null, report: undefined, meta: null, loading: false, error: null, notConnected: null, updatedAt: null, openId: null,
 };
 
 // ----------------------------------------------------------------------------- entry
@@ -57,6 +57,7 @@ let built = false;
 let timer = null;
 export async function show() {
   if (!built) build();
+  if (state.report === undefined) loadReportAccess();
   if (!timer) timer = setInterval(() => { if (isVisible() && !document.hidden && state.openId === null) load(); }, 60000);
   await load();
 }
@@ -195,59 +196,113 @@ function render() {
     ? el("div", { class: "cr-env" }, el("strong", {}, state.environment.toUpperCase() + " COPY"), " Demo and test bookings, not Cariad's live data.")
     : null;
   body.replaceChildren(...[env,
-    el("h3", { class: "cr-section" }, "Bookings"), renderAdStats(),
-    el("h3", { class: "cr-section" }, "Facebook lead forms"), renderStats(state.stats), renderTable(),
-    el("h3", { class: "cr-section" }, "Website bookings"),
-    el("p", { class: "cr-note" }, "Everyone who booked on the YouCanBookMe page without coming through a lead form. The form and ad filters only apply to lead forms."),
+    renderReportAccess(),
+    el("h3", { class: "cr-section" }, "Facebook & Instagram ads"),
+    el("p", { class: "cr-note" }, "Meta's own figures for these dates. Bookings = YouCanBookMe bookings Meta credits to the ads. The form and ad filters don't apply here."),
+    renderAdKpis(), renderAdTable(),
+    el("h3", { class: "cr-section" }, "Leads and bookings"),
+    el("p", { class: "cr-note" }, "Our own records. Click a figure to filter the leads."),
+    renderStats(state.stats), renderTable(),
     renderWeb()].filter(Boolean));
 }
 
-function renderAdStats() {
-  const s = state.stats, w = state.webStats || { total: 0 };
-  const card = (label, value, sub) =>
-    el("div", { class: "cr-kpi cr-meta" }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), el("div", { class: "s" }, sub));
-  return el("section", { class: "cr-kpis", "aria-label": "Bookings" },
-    card("Lead form bookings", String(s.booked + s.rebooked), "from the Facebook lead forms"),
-    card("All website bookings", String(w.total), "booked on the YouCanBookMe page"),
-    metaCard());
+const int = (n) => Number(n).toLocaleString("en-GB");
+const orDash = (v, f) => (v === null || v === undefined ? "–" : f(v));
+const kpi = (label, value, sub, cls) =>
+  el("div", { class: "cr-kpi cr-static" + (cls ? " " + cls : "") }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), sub ? el("div", { class: "s" }, sub) : null);
+
+function renderAdKpis() {
+  const m = state.meta;
+  if (!m || !m.available) {
+    return el("section", { class: "cr-kpis" }, kpi("Ad figures", m ? "–" : "…", m ? m.reason : "asking Meta…"));
+  }
+  const t = m.totals;
+  return el("section", { class: "cr-kpis", "aria-label": "Ad results" },
+    kpi("Bookings", int(t.conversions), orDash(t.costPerConversion, (v) => gbp(v) + " each"), "cr-total"),
+    kpi("Leads", int(t.leads), orDash(t.costPerLead, (v) => gbp(v) + " each")),
+    kpi("Spent", gbp(t.spend)),
+    kpi("Reach", int(t.reach), t.frequency ? `seen ${t.frequency}× each` : "people who saw an ad"),
+    kpi("Impressions", int(t.impressions), orDash(t.cpm, (v) => gbp(v) + " per 1,000")),
+    kpi("Link clicks", int(t.linkClicks), [orDash(t.ctr, (v) => v.toFixed(2) + "% CTR"), orDash(t.cpc, (v) => gbp(v) + " each")].join(" · ")));
 }
 
-function metaCard() {
+function renderAdTable() {
   const m = state.meta;
-  const name = (m && m.name) || "Form Submissions - YCBM";
-  const value = !m ? "…" : m.available ? String(m.total) : "–";
-  const sub = !m ? "asking Meta…" : m.available
-    ? (m.costPer !== null ? gbp(m.costPer) + " each · " : "") + gbp(m.spend) + " spent"
-    : m.reason;
-  return el("div", { class: "cr-kpi cr-meta", title: "Meta's own count from Ads Manager, using each ad set's attribution setting. It can differ from the bookings YCBM sends us." },
-    el("div", { class: "v" }, value), el("div", { class: "l" }, "Meta: " + name), el("div", { class: "s" }, sub));
+  const ads = m && m.available ? m.byAd.filter((a) => a.spend > 0 || a.impressions > 0) : [];
+  if (!ads.length) return null;
+  const num = (label, v) => el("td", { "data-label": label, class: "cr-num" }, el("div", {}, v));
+  return el("div", { class: "chart-card cr-table-card" },
+    el("div", { class: "chart-card-head" }, el("h2", {}, "By ad"), el("span", { class: "cr-muted" }, ads.length + (ads.length === 1 ? " ad" : " ads") + " with spend")),
+    el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table cr-static-rows" },
+      el("thead", {}, el("tr", {}, [["Ad"], ["Spent", 1], ["Impressions", 1], ["Link clicks", 1], ["CTR", 1], ["Leads", 1], ["Cost per lead", 1], ["Bookings", 1]]
+        .map(([h, n]) => el("th", { class: n ? "cr-num" : null }, h)))),
+      el("tbody", {}, ads.map((a) => el("tr", {},
+        el("td", { "data-label": "Ad" }, el("div", {}, a.adName, el("div", { class: "cr-muted" }, a.campaignName))),
+        num("Spent", gbp(a.spend)), num("Impressions", int(a.impressions)), num("Link clicks", int(a.linkClicks)),
+        num("CTR", orDash(a.ctr, (v) => v.toFixed(2) + "%")), num("Leads", int(a.leads)),
+        num("Cost per lead", orDash(a.costPerLead, gbp)), num("Bookings", int(a.conversions))))))));
+}
+
+// ----------------------------------------------------------------------------- client report access
+async function loadReportAccess() {
+  state.report = null;
+  try {
+    const res = await fetch("/api/cariad/report-access", { headers: { Accept: "application/json" }, cache: "no-store" });
+    state.report = res.ok ? await res.json() : { error: "The server said " + res.status };
+  } catch (e) {
+    state.report = { error: e.message };
+  }
+  if (state.stats && !state.notConnected) render();
+}
+
+function copyButton(label, text) {
+  const b = el("button", { type: "button", class: "btn btn-ghost cr-small", onclick: async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+    catch { b.textContent = "Couldn't copy"; }
+    setTimeout(() => { b.textContent = label; }, 1500);
+  } }, label);
+  return b;
+}
+
+function renderReportAccess() {
+  const r = state.report;
+  if (!r) return null;
+  const pass = r.password
+    ? (() => {
+        const shown = el("code", { class: "cr-secret" }, "••••••••••••");
+        let visible = false;
+        const toggle = el("button", { type: "button", class: "btn btn-ghost cr-small", onclick: () => {
+          visible = !visible; shown.textContent = visible ? r.password : "••••••••••••"; toggle.textContent = visible ? "Hide" : "Show";
+        } }, "Show");
+        return el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Password"), shown, toggle, copyButton("Copy password", r.password));
+      })()
+    : el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Password"),
+        el("span", { class: "cr-muted" }, r.error ? "Couldn't load: " + r.error : "Not set: add the CARIAD_REPORT_PASSWORD secret to The Pond"));
+  return el("div", { class: "chart-card cr-access" },
+    el("div", { class: "cr-access-head" },
+      el("h2", {}, "Client report"),
+      el("span", { class: "cr-muted" }, "Read-only page for Cariad: ad figures, leads and bookings. Any username.")),
+    r.url ? el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Link"),
+      el("a", { href: r.url, target: "_blank", rel: "noopener" }, r.url), copyButton("Copy link", r.url)) : null,
+    pass);
 }
 
 function renderWeb() {
-  const rows = state.bookings.filter((b) => !state.webFilter || b.channel === state.webFilter);
-  const camps = (state.webStats ? state.webStats.campaigns : []).filter((c) => !state.webFilter || c.channel === state.webFilter);
-  const metaAds = state.meta && state.meta.available ? state.meta.byAd.filter((a) => a.conversions > 0) : [];
-  const count = rows.length + (rows.length === 1 ? " website booking" : " website bookings") + (state.webFilter ? " (filtered by the card above)" : "");
+  const rows = state.bookings;
+  const count = rows.length + (rows.length === 1 ? " website booking" : " website bookings");
   return el("div", { class: "chart-card cr-table-card" },
-    el("div", { class: "chart-card-head" }, el("h2", {}, "Website bookings"), el("span", { class: "cr-muted" }, count)),
-    camps.length ? el("div", { class: "cr-campaigns" }, el("span", { class: "cr-muted" }, "By campaign"),
-      camps.map((c) => el("span", { class: "cr-camp" }, c.campaign, el("b", {}, String(c.bookings))))) : null,
-    metaAds.length ? el("div", { class: "cr-campaigns" }, el("span", { class: "cr-muted" }, "Meta's count by ad"),
-      metaAds.map((a) => el("span", { class: "cr-camp", title: a.campaignName }, a.adName, el("b", {}, String(a.conversions))))) : null,
+    el("div", { class: "chart-card-head" }, el("h2", {}, "Website bookings"),
+      el("span", { class: "cr-muted" }, count + " · booked on YouCanBookMe without a lead form")),
     rows.length
-      ? el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table cr-web" },
-          el("thead", {}, el("tr", {}, ["Booked", "Name", "Contact", "Appointment", "Source", "Campaign / ad"].map((h) => el("th", {}, h)))),
+      ? el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table cr-static-rows" },
+          el("thead", {}, el("tr", {}, ["Booked on", "Name", "Contact", "Appointment"].map((h) => el("th", {}, h)))),
           el("tbody", {}, rows.map((b) => el("tr", {},
-            el("td", { "data-label": "Booked" }, el("div", {}, fmt(b.received_at))),
+            el("td", { "data-label": "Booked on" }, el("div", {}, fmt(b.received_at))),
             el("td", { "data-label": "Name" }, el("div", {}, b.anonymised_at ? el("span", { class: "cr-muted" }, "Removed (retention)") : b.name || "–")),
             el("td", { "data-label": "Contact" }, el("div", {},
               b.phone ? el("div", {}, el("a", { href: "tel:" + b.phone }, b.phone)) : null,
               b.email ? el("div", { class: "cr-muted" }, el("a", { href: "mailto:" + b.email }, b.email)) : null)),
-            el("td", { "data-label": "Appointment" }, el("div", {}, b.starts_at ? fmt(b.starts_at, true) : "–")),
-            el("td", { "data-label": "Source" }, el("div", {}, el("span", { class: "cr-pill cr-c-" + b.channel }, CHANNEL[b.channel] || b.channel))),
-            el("td", { "data-label": "Campaign / ad" }, el("div", {},
-              b.utm_campaign || (b.utm_source ? el("span", { class: "cr-muted" }, b.utm_source) : "–"),
-              b.utm_content ? el("div", { class: "cr-muted" }, b.utm_content) : null)))))))
+            el("td", { "data-label": "Appointment" }, el("div", {}, b.starts_at ? fmt(b.starts_at, true) : "–")))))))
       : el("div", { class: "cr-empty" }, "No website bookings in these dates."));
 }
 
@@ -265,19 +320,20 @@ function notConnected(info) {
 }
 
 function renderStats(s) {
-  const card = (key, label, value, sub, alert) =>
+  const card = (key, label, value, sub, cls) =>
     el("button", {
-      type: "button", class: "cr-kpi" + (alert ? " cr-alert" : ""), "aria-pressed": String(state.statusFilter === key),
+      type: "button", class: "cr-kpi" + (cls ? " " + cls : ""), "aria-pressed": String(state.statusFilter === key),
       onclick: () => { state.statusFilter = state.statusFilter === key ? null : key; render(); },
     }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), sub ? el("div", { class: "s" }, sub) : null);
-  const withPct = (n) => [String(n), el("small", {}, pct(n, s.total))];
-  return el("section", { class: "cr-kpis", "aria-label": "Figures" },
-    card(null, "Total leads", String(s.total), s.inProgress ? s.inProgress + " being worked on" : "all processed"),
-    card("booked", "Auto-booked", withPct(s.booked), "booked straight into YCBM"),
-    card("rebooked", "Re-booked", withPct(s.rebooked), s.rebookEmailed ? `${pct(s.rebooked, s.rebookEmailed)} of ${s.rebookEmailed} emailed` : "after the re-book email"),
-    card("awaiting", "Waiting to book", String(s.awaiting), "emailed, not booked yet"),
-    card("staff_alerted", "Staff alerted", withPct(s.staffAlerted), `no booking after ${state.followupHours}h`),
-    card("error", "Errors", String(s.errors), s.errors ? "need a look" : "none right now", s.errors > 0),
+  const formBooked = s.booked + s.rebooked;
+  const web = state.webStats ? state.webStats.total : 0;
+  return el("section", { class: "cr-kpis", "aria-label": "Leads and bookings" },
+    card(null, "Leads", String(s.total), s.inProgress ? s.inProgress + " being worked on" : "from the lead forms"),
+    card("booked_any", "Bookings", String(formBooked + web), `${formBooked} from lead forms · ${web} website`, "cr-total"),
+    card("awaiting", "Waiting to book", String(s.awaiting), "link emailed, not booked yet"),
+    card("staff_alerted", "Followed up", String(s.staffAlerted), `staff chased after ${state.followupHours}h`),
+    card("imported", "Before go-live", String(state.leads.filter((l) => l.status === "imported").length), "came in before 8 Dec, not emailed"),
+    s.errors ? card("error", "Needs a look", String(s.errors), "something went wrong", "cr-alert") : null,
   );
 }
 
@@ -286,6 +342,7 @@ function matchesStatus(l) {
   if (!f) return true;
   if (f === "awaiting") return l.status === "rebook_emailed" || l.status === "staff_alerted";
   if (f === "staff_alerted") return !!l.staff_alerted_at;
+  if (f === "booked_any") return l.status === "booked" || l.status === "rebooked";
   return l.status === f;
 }
 
@@ -300,7 +357,7 @@ function renderTable() {
       el("span", { class: "cr-muted" }, count + (state.updatedAt ? " · updated " + fmt(state.updatedAt) : ""))),
     rows.length
       ? el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table" },
-          el("thead", {}, el("tr", {}, ["Received", "Name", "Contact", "Requested", "Status", "Booked", "Last step"].map((h) => el("th", {}, h)))),
+          el("thead", {}, el("tr", {}, ["Received", "Name", "Contact", "Preferred time", "Status", "Booked"].map((h) => el("th", {}, h)))),
           el("tbody", {}, rows.map((l) => {
             const requested = l.requested_start ? fmt(l.requested_start, true) : l.requested_raw ? "Unreadable: " + l.requested_raw : "–";
             const booked = l.booked_at || l.rebooked_at;
@@ -310,10 +367,9 @@ function renderTable() {
               el("td", { "data-label": "Contact" }, el("div", {},
                 l.phone ? el("div", {}, el("a", { href: "tel:" + l.phone, onclick: stop }, l.phone)) : null,
                 l.email ? el("div", { class: "cr-muted" }, el("a", { href: "mailto:" + l.email, onclick: stop }, l.email)) : null)),
-              el("td", { "data-label": "Requested" }, el("div", {}, requested)),
+              el("td", { "data-label": "Preferred time" }, el("div", {}, requested)),
               el("td", { "data-label": "Status" }, el("div", {}, pill(l.status))),
-              el("td", { "data-label": "Booked" }, el("div", {}, booked ? fmt(booked) : el("span", { class: "cr-muted" }, "–"))),
-              el("td", { "data-label": "Last step" }, el("div", {}, eventLabel(l.last_event), el("div", { class: "cr-muted" }, fmt(l.last_event_at)))));
+              el("td", { "data-label": "Booked" }, el("div", {}, booked ? fmt(booked) : el("span", { class: "cr-muted" }, "–"))));
           }))))
       : el("div", { class: "cr-empty" }, "No leads match these filters."));
 }

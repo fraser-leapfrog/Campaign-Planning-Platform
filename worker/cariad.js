@@ -4,6 +4,7 @@
 // password-protected dashboard API, adding the password server-side so it never reaches the browser.
 //
 //   GET  /api/cariad/leads?from=&to=&form=&ad=     -> /dashboard/api/leads
+//   GET  /api/cariad/report-access                -> { url, password } of Cariad's client report (CARIAD_REPORT_PASSWORD)
 //   GET  /api/cariad/meta-conversions?from=&to=    -> /dashboard/api/meta-conversions (Meta's "Form Submissions - YCBM" count by ad)
 //   GET  /api/cariad/leads/:id/events              -> /dashboard/api/leads/:id/events
 //   POST /api/cariad/leads/:id/retry               -> /dashboard/api/leads/:id/retry
@@ -35,6 +36,10 @@ export async function handleCariad(request, env, pathname) {
   const qs = filters.toString() ? `?${filters}` : "";
 
   if (request.method === "GET" && pathname === "/api/cariad/leads") return forward(env, base, `/dashboard/api/leads${qs}`);
+  // The client report's link and password, so the team can send it to Cariad (behind Access like everything here).
+  if (request.method === "GET" && pathname === "/api/cariad/report-access") {
+    return noStore(json({ url: `${base}/report`, password: env.CARIAD_REPORT_PASSWORD || null }));
+  }
   if (request.method === "GET" && pathname === "/api/cariad/meta-conversions") return forward(env, base, `/dashboard/api/meta-conversions${qs}`);
   if (request.method === "GET" && pathname === "/api/cariad/export.csv") return forward(env, base, `/dashboard/export.csv${qs}`);
   if (request.method === "GET" && pathname === "/api/cariad/export-bookings.csv") return forward(env, base, `/dashboard/export-bookings.csv${qs}`);

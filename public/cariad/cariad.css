@@ -121,3 +121,19 @@ body.cr-locked { overflow: hidden; }
 #view-cariad .cr-timeline li.err::before { background: var(--st-red); }
 #view-cariad .cr-timeline .when { font-size: 12px; color: var(--text-muted); }
 #view-cariad .cr-timeline .detail { font-size: 12px; color: var(--text-muted); font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+
+/* back-end tidy (Dec 2026): static figures, number columns, client report access */
+#view-cariad .cr-kpi.cr-static { cursor: default; }
+#view-cariad .cr-kpi.cr-static:hover { border-color: var(--line); }
+#view-cariad .cr-kpi.cr-total.cr-static:hover { border-color: color-mix(in srgb, var(--purple) 45%, var(--line)); }
+#view-cariad .cr-table th.cr-num, #view-cariad .cr-table td.cr-num { text-align: right; font-variant-numeric: tabular-nums; }
+#view-cariad .cr-table.cr-static-rows tbody tr { cursor: default; }
+#view-cariad .cr-access { margin: 0 0 18px; display: grid; gap: 8px; }
+#view-cariad .cr-access-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+#view-cariad .cr-access-head h2 { font-family: var(--font-head); font-size: 15px; margin: 0; }
+#view-cariad .cr-access-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 13.5px; }
+#view-cariad .cr-access-k { min-width: 70px; color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+#view-cariad .cr-access a { color: var(--purple-2); word-break: break-all; }
+#view-cariad .cr-secret { font-family: ui-monospace, Menlo, monospace; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 3px 8px; }
+#view-cariad .btn.cr-small { padding: 4px 10px; font-size: 12.5px; }
+@media (max-width: 760px) { #view-cariad .cr-table td.cr-num { text-align: left; } }
