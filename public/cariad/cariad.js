@@ -281,7 +281,7 @@ function renderReportAccess() {
   return el("div", { class: "chart-card cr-access" },
     el("div", { class: "cr-access-head" },
       el("h2", {}, "Client report"),
-      el("span", { class: "cr-muted" }, "Read-only page for Cariad: ad figures, leads and bookings. Any username.")),
+      el("span", { class: "cr-muted" }, "Read-only page for Cariad: ad figures, leads and bookings. Signs in with the password only.")),
     r.url ? el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Link"),
       el("a", { href: r.url, target: "_blank", rel: "noopener" }, r.url), copyButton("Copy link", r.url)) : null,
     pass);
