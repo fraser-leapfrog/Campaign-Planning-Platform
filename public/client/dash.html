@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<title>Ad results</title>
+<!-- Paid Socials client dashboard (worker/client-dash.js). Served at leapfrogadvertising.com/reports/<slug>
+     and /client/<slug>; relative paths, and only the files share.js lets out (lib/*, api/*). -->
+<link rel="icon" type="image/png" href="lib/icon.png" />
+<style>
+@font-face { font-family: "Poppins"; font-weight: 400; font-display: swap; src: url("lib/poppins-400-latin.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 500; font-display: swap; src: url("lib/poppins-500-latin.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 600; font-display: swap; src: url("lib/poppins-600-latin.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 700; font-display: swap; src: url("lib/poppins-700-latin.woff2") format("woff2"); }
+:root {
+  --accent: #5b2a86; --on-accent: #fff;
+  --tint: color-mix(in srgb, var(--accent) 9%, #fff);
+  --line: #ebe7ef; --text: #231b2b; --muted: #6f6578; --bg: #f7f6f9;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font-family: "Poppins", system-ui, sans-serif; color: var(--text); background: var(--bg); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+.top { background: #fff; border-bottom: 4px solid var(--accent); }
+.top-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; padding-top: 12px; padding-bottom: 12px; }
+.brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.brand img { max-height: 52px; max-width: 220px; object-fit: contain; display: block; }
+.brand .name { font-weight: 700; font-size: 18px; }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
+h1 { font-size: 24px; margin: 28px 0 4px; font-weight: 700; }
+h2 { font-size: 17px; margin: 32px 0 6px; font-weight: 700; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.note { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; margin: 18px 0 6px; }
+.chip { border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.controls label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+.controls input { font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; color: var(--text); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.kpi { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.kpi .v { font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.kpi .l { font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin-top: 2px; }
+.kpi .s { font-size: 12.5px; color: var(--muted); }
+.kpi.hi { background: var(--tint); border-color: color-mix(in srgb, var(--accent) 35%, #fff); }
+.kpi.hi .v { color: var(--accent); }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin-top: 14px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.card-head h3 { margin: 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.muted { color: var(--muted); font-size: 12.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: #eee; color: var(--muted); }
+.pill.live { background: var(--tint); color: var(--accent); }
+.empty { color: var(--muted); padding: 10px 0; }
+.banner { background: #fff4f4; border: 1px solid #f3c9c9; color: #8a2b2b; border-radius: 12px; padding: 10px 14px; margin-top: 14px; }
+.loading { padding: 60px 0; text-align: center; color: var(--muted); }
+.login { max-width: 380px; margin: 64px auto; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 28px; text-align: center; }
+.login img { max-height: 64px; max-width: 240px; object-fit: contain; margin-bottom: 10px; }
+.login h1 { font-size: 20px; margin: 6px 0 4px; }
+.login input { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; margin: 14px 0 10px; }
+.btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 11px 20px; font: inherit; font-weight: 600; cursor: pointer; width: 100%; }
+.err { color: #a12b2b; font-size: 13px; min-height: 1.2em; }
+.foot { color: var(--muted); font-size: 12px; margin: 36px auto 40px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.foot img { height: 22px; vertical-align: middle; }
+@media (max-width: 640px) {
+  h1 { font-size: 20px; }
+  .kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi { padding: 12px; }
+  .kpi .v { font-size: 21px; }
+  .brand img { max-height: 40px; max-width: 160px; }
+}
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand" id="brand"></div>
+      <div id="top-right"></div>
+    </div>
+  </header>
+  <main class="wrap" id="app" aria-live="polite"><div class="loading">Loading…</div></main>
+  <footer class="wrap foot" id="foot" hidden>
+    <span id="foot-note"></span>
+    <span>Report by <img src="lib/logo.png" alt="Leapfrog Advertising" /></span>
+  </footer>
+  <script type="module" src="lib/dash.js"></script>
+</body>
+</html>

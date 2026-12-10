@@ -1012,8 +1012,8 @@
       <button class="tab-btn" role="tab" data-ps="elite" aria-selected="false">Elite Refinishing Co.</button>
     </div>
     <div id="view-leapfrog-ads" class="ma-board"><div id="leapfrog-ads-dashboard"></div></div>
-    <div id="view-cariad" hidden><div id="cariad-dashboard"></div></div>
-    <div id="view-elite" class="ma-board" hidden><div id="elite-dashboard"></div></div>
+    <div id="view-cariad" hidden><div id="cariad-client-dash"></div><div id="cariad-dashboard"></div></div>
+    <div id="view-elite" class="ma-board" hidden><div id="elite-client-dash"></div><div id="elite-dashboard"></div></div>
   </div>
 
   <!-- Website = leapfrogadvertising.com (logic /website/website.js, API worker/website.js, data written by the website's own Worker). -->
@@ -2015,8 +2015,8 @@
   // renders into its own container and is only loaded when its tab is opened.
   const PS_TABS = {
     leapfrog: { title: 'Leapfrog Advertising', desc: 'Leapfrog\'s own Facebook and Instagram ads: spend, leads and results by campaign and ad, straight from Meta.', show: () => window.MetaAds && window.MetaAds.show('leapfrog', 'leapfrog-ads-dashboard', 'view-leapfrog-ads') },
-    cariad: { title: 'Cariad Mortgage Solutions', desc: 'Facebook lead ads for Cariad: Meta\'s ad figures, the leads we email a booking link to, and their YouCanBookMe bookings. The client report link is at the top.', show: () => window.Cariad && window.Cariad.show() },
-    elite: { title: 'Elite Refinishing Co.', desc: 'Facebook and Instagram ads for Elite Refinishing: spend, leads and results by campaign and ad, straight from Meta.', show: () => window.MetaAds && window.MetaAds.show('elite', 'elite-dashboard', 'view-elite') },
+    cariad: { title: 'Cariad Mortgage Solutions', desc: 'Facebook lead ads for Cariad: Meta\'s ad figures, the leads we email a booking link to, and their YouCanBookMe bookings. The client report link is at the top.', show: () => { if (window.ClientDash) window.ClientDash.show('cariad', 'cariad-client-dash'); return window.Cariad && window.Cariad.show(); } },
+    elite: { title: 'Elite Refinishing Co.', desc: 'Facebook and Instagram ads for Elite Refinishing: spend, leads and results by campaign and ad, straight from Meta.', show: () => { if (window.ClientDash) window.ClientDash.show('elite', 'elite-client-dash'); return window.MetaAds && window.MetaAds.show('elite', 'elite-dashboard', 'view-elite'); } },
   };
   const PS_VIEWS = { leapfrog: 'view-leapfrog-ads', cariad: 'view-cariad', elite: 'view-elite' };
   const psSubtabs = document.getElementById('ps-subtabs');
@@ -3436,6 +3436,7 @@
 <script type="module" src="/cariad/cariad.js"></script>
 <link rel="stylesheet" href="/meta-ads/meta-ads.css" />
 <script type="module" src="/meta-ads/meta-ads.js"></script>
+<script type="module" src="/meta-ads/client-dash.js"></script>
 
 </body>
 </html>

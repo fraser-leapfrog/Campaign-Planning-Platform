@@ -167,9 +167,10 @@ class Board {
         `Meta's own figures for ${shortDay(d.range.since)} to ${shortDay(d.range.until)}`,
         d.account.metaName ? ` · ad account "${d.account.metaName}"` : "",
         ` · updated ${timeOf(d.fetchedAt)}`, stale ? " (loading the new dates…)" : ""),
-      this.kpis(d), this.chart(d), this.campaignTable(d), this.adTable(d),
+      this.kpis(d), this.chart(d), this.campaignTable(d), this.adTable(d), this.websiteList(d),
       el("p", { class: "ma-note ma-foot" },
-        "Leads are Instant Form leads as Meta counts them. Website conversions are the account's custom conversions (such as a thank-you page), attributed with each campaign's own setting, which usually includes people who only saw an ad (1-day view). They aren't checked against the client's own records."));
+        "Leads are Instant Form leads as Meta counts them. Meta's website conversions are the account's custom conversions (such as a thank-you page), attributed with each campaign's own setting, which usually includes people who only saw an ad (1-day view).",
+        d.website ? " Website enquiries and guide downloads are the website's own records: visits that arrived through one of these ads (matched by the campaign and ad names in each ad's link tags) and then sent the enquiry form or downloaded the guide on that visit." : ""));
   }
 
   kpis(d) {
@@ -178,8 +179,13 @@ class Board {
       el("div", { class: "ma-kpi" + (cls ? " " + cls : "") }, el("div", { class: "v" }, value), el("div", { class: "l" }, label), sub ? el("div", { class: "s" }, sub) : null);
     return el("section", { class: "ma-kpis", "aria-label": "Headline figures" },
       kpi("Spent", gbp(t.spend), t.linkClicks ? orDash(t.cpc, (v) => gbp(v) + " per link click") : null),
-      kpi("Leads", int(t.leads), orDash(t.costPerLead, (v) => gbp(v) + " each"), "ma-total"),
-      d.conversions.map((c) => kpi(c.name, int(c.count), orDash(c.costEach, (v) => gbp(v) + " each · website"), "ma-total")),
+      d.website ? [
+        kpi("Website enquiries", int(d.website.enquiries), orDash(d.website.costPerEnquiry, (v) => gbp(v) + " each · our records"), "ma-total"),
+        kpi("Guide downloads", int(d.website.downloads), "our records", "ma-total"),
+        kpi("Website visits from ads", int(d.website.visits), t.linkClicks ? Math.round((d.website.visits / t.linkClicks) * 100) + "% of link clicks" : null),
+      ] : null,
+      !d.website || t.leads ? kpi("Leads", int(t.leads), orDash(t.costPerLead, (v) => gbp(v) + " each"), "ma-total") : null,
+      d.conversions.map((c) => kpi(c.name, int(c.count), orDash(c.costEach, (v) => gbp(v) + " each · " + (d.website ? "Meta's estimate" : "website")), d.website ? null : "ma-total")),
       kpi("Reach", int(t.reach), t.frequency ? `seen ${t.frequency}× each` : "people who saw an ad"),
       kpi("Impressions", int(t.impressions), orDash(t.cpm, (v) => gbp(v) + " per 1,000")),
       kpi("Link clicks", int(t.linkClicks), orDash(t.ctr, (v) => v.toFixed(2) + "% CTR")),
@@ -188,12 +194,13 @@ class Board {
 
   chart(d) {
     const s = this.state;
-    const [key, label, fmt] = METRICS.find((m) => m[0] === s.metric) || METRICS[0];
-    const days = d.daily;
+    const metrics = d.website ? [METRICS[0], ["webEnquiries", "Website enquiries", (v) => int(v)], ...METRICS.slice(1)] : METRICS;
+    const [key, label] = metrics.find((m) => m[0] === s.metric) || metrics[0];
+    const days = d.website ? d.daily.map((r) => ({ ...r, webEnquiries: (d.website.daily[r.date] || {}).enquiries || 0 })) : d.daily;
     const values = days.map((r) => r[key] || 0);
     const total = values.reduce((a, b) => a + b, 0);
     const chips = el("div", { class: "chip-group", role: "group", "aria-label": "Chart figure" },
-      METRICS.map(([k, l]) => el("button", {
+      metrics.map(([k, l]) => el("button", {
         type: "button", class: "chip", "aria-pressed": String(k === key),
         onclick: () => { s.metric = k; this.render(); },
       }, l)));
@@ -211,38 +218,77 @@ class Board {
   campaignTable(d) {
     if (!d.campaigns.length) return el("div", { class: "chart-card ma-empty" }, "No campaigns ran in these dates.");
     const hasConv = d.campaigns.some((c) => c.conversions);
-    const cols = [["Campaign"], ["Budget", 1], ["Spent", 1], ["Reach", 1], ["Link clicks", 1], ["CTR", 1], ["Leads", 1], ["Cost per lead", 1]];
-    if (hasConv) cols.push(["Website conv.", 1]);
+    const w = d.website;
+    const cols = [["Campaign"], ["Budget", 1], ["Spent", 1], ["Reach", 1], ["Link clicks", 1], ["CTR", 1]];
+    if (w) cols.push(["Enquiries", 1], ["Cost per enquiry", 1], ["Guide downloads", 1]);
+    else cols.push(["Leads", 1], ["Cost per lead", 1]);
+    if (hasConv) cols.push([w ? "Meta est. conv." : "Website conv.", 1]);
+    const wc = (id) => (w && w.byCampaign[id]) || { enquiries: 0, downloads: 0 };
     return el("div", { class: "chart-card ma-table-card" },
       el("div", { class: "chart-card-head" }, el("h2", {}, "Campaigns"), el("span", { class: "ma-muted" }, `${d.campaigns.filter((c) => c.status === "ACTIVE").length} live`)),
       table(cols, d.campaigns.map((c) => [
         el("div", {}, c.name, el("div", { class: "ma-sub" }, statusPill(c.status), c.objective ? " " + (OBJECTIVE[c.objective] || c.objective) : "")),
         c.budget ? `${gbp0(c.budget.amount)}${c.budget.per === "day" ? "/day" : " total"}` : "–",
         gbp(c.spend), int(c.reach), int(c.linkClicks), orDash(c.ctr, (v) => v.toFixed(2) + "%"),
-        int(c.leads), orDash(c.costPerLead, gbp), ...(hasConv ? [int(c.conversions)] : []),
+        ...(w ? [int(wc(c.id).enquiries), wc(c.id).enquiries ? gbp(c.spend / wc(c.id).enquiries) : "–", int(wc(c.id).downloads)]
+          : [int(c.leads), orDash(c.costPerLead, gbp)]),
+        ...(hasConv ? [int(c.conversions)] : []),
       ])));
   }
 
   adTable(d) {
     if (!d.ads.length) return null;
     const hasConv = d.ads.some((a) => a.conversions);
-    const cols = [["Ad"], ["Spent", 1], ["Impressions", 1], ["Link clicks", 1], ["CTR", 1], ["Leads", 1], ["Cost per lead", 1]];
-    if (hasConv) cols.push(["Website conv.", 1]);
+    const w = d.website;
+    const cols = [["Ad"], ["Spent", 1], ["Impressions", 1], ["Link clicks", 1], ["CTR", 1]];
+    if (w) cols.push(["Enquiries", 1], ["Cost per enquiry", 1], ["Guide downloads", 1]);
+    else cols.push(["Leads", 1], ["Cost per lead", 1]);
+    if (hasConv) cols.push([w ? "Meta est. conv." : "Website conv.", 1]);
+    const wa = (id) => (w && w.byAd[id]) || { enquiries: 0, downloads: 0 };
     return el("div", { class: "chart-card ma-table-card" },
       el("div", { class: "chart-card-head" }, el("h2", {}, "Ads"), el("span", { class: "ma-muted" }, `${d.ads.length} with delivery, most spend first`)),
       table(cols, d.ads.map((a) => [
         el("div", {}, a.name, el("div", { class: "ma-sub" }, [a.campaign, a.adset].filter(Boolean).join(" · "))),
         gbp(a.spend), int(a.impressions), int(a.linkClicks), orDash(a.ctr, (v) => v.toFixed(2) + "%"),
-        int(a.leads), orDash(a.costPerLead, gbp), ...(hasConv ? [int(a.conversions)] : []),
+        ...(w ? [int(wa(a.id).enquiries), wa(a.id).enquiries ? gbp(a.spend / wa(a.id).enquiries) : "–", int(wa(a.id).downloads)]
+          : [int(a.leads), orDash(a.costPerLead, gbp)]),
+        ...(hasConv ? [int(a.conversions)] : []),
       ])));
+  }
+
+  websiteList(d) {
+    const w = d.website;
+    if (!w) return null;
+    const campName = new Map(d.campaigns.map((c) => [c.id, c.name]));
+    const adName = new Map(d.ads.map((a) => [String(a.id), a.name]));
+    const when = (ms) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+    const organic = w.organic.enquiries + w.organic.downloads;
+    return el("div", { class: "chart-card ma-table-card" },
+      el("div", { class: "chart-card-head" }, el("h2", {}, "Website enquiries from these ads"),
+        el("span", { class: "ma-muted" }, `${int(w.enquiries)} ${w.enquiries === 1 ? "enquiry" : "enquiries"} · ${int(w.downloads)} guide ${w.downloads === 1 ? "download" : "downloads"}`)),
+      w.list.length
+        ? table([["When"], ["Type"], ["Who"], ["Campaign and ad"]], w.list.map((r) => [
+            when(r.ts), r.form === "guide" ? "Guide download" : "Enquiry",
+            [r.name, r.company].filter(Boolean).join(" · ") || "–",
+            el("div", {}, r.campaignId ? (campName.get(r.campaignId) || r.campaign || r.source) : "Other Meta ads",
+              el("div", { class: "ma-sub" }, r.adId ? (adName.get(String(r.adId)) || r.medium) : (r.medium && r.medium !== "paid" ? r.medium : ""))),
+          ]))
+        : el("p", { class: "ma-muted ma-pad" }, "No website enquiries or guide downloads came from these ads in these dates."),
+      organic ? el("p", { class: "ma-note ma-pad" }, `Not counted above: ${int(w.organic.enquiries)} ${w.organic.enquiries === 1 ? "enquiry" : "enquiries"} and ${int(w.organic.downloads)} guide ${w.organic.downloads === 1 ? "download" : "downloads"} from unpaid Facebook and Instagram visits (posts, profile links).`) : null);
   }
 
   downloadCsv() {
     const d = this.state.data;
     if (!d) return;
-    const head = ["Campaign", "Status", "Objective", "Spent (GBP)", "Reach", "Impressions", "Link clicks", "CTR %", "Leads", "Cost per lead", "Website conversions"];
-    const rows = d.campaigns.map((c) => [c.name, (STATUS[c.status] || [c.status || ""])[0], OBJECTIVE[c.objective] || c.objective || "",
-      c.spend, c.reach, c.impressions, c.linkClicks, c.ctr ?? "", c.leads, c.costPerLead ?? "", c.conversions]);
+    const w = d.website;
+    const head = ["Campaign", "Status", "Objective", "Spent (GBP)", "Reach", "Impressions", "Link clicks", "CTR %", "Leads", "Cost per lead", "Website conversions (Meta)"];
+    if (w) head.push("Website visits (our records)", "Website enquiries (our records)", "Guide downloads (our records)");
+    const rows = d.campaigns.map((c) => {
+      const row = [c.name, (STATUS[c.status] || [c.status || ""])[0], OBJECTIVE[c.objective] || c.objective || "",
+        c.spend, c.reach, c.impressions, c.linkClicks, c.ctr ?? "", c.leads, c.costPerLead ?? "", c.conversions];
+      if (w) { const x = w.byCampaign[c.id] || { visits: 0, enquiries: 0, downloads: 0 }; row.push(x.visits, x.enquiries, x.downloads); }
+      return row;
+    });
     // Defuse cells that a spreadsheet would read as a formula.
     const cell = (v) => { let x = String(v ?? ""); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
     const csv = [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");

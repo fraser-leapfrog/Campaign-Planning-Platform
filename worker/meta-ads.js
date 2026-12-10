@@ -18,7 +18,12 @@ import { json, requireAccess } from "./utils.js";
 
 // One entry per client board. `account` is the numeric ad account id (without act_).
 export const META_CLIENTS = {
-  leapfrog: { name: "Leapfrog Advertising", account: "1346586610249286" },
+  // website: also count leapfrogadvertising.com's own enquiries and guide downloads from these ads
+  // (web_* tables in this D1, written by the website's Worker), matched by the utm tags on each ad.
+  leapfrog: { name: "Leapfrog Advertising", account: "1346586610249286", website: true },
+  // conversions: which custom conversions count (default all). Cariad's "Thank you page visitors" and
+  // "Form Submissions - YCBM" are the same booking seen twice, so only the YCBM one counts.
+  cariad: { name: "Cariad Mortgage Solutions", account: "1777673223440520", conversions: ["1768432244411334"], conversionLabel: "Bookings (Meta's estimate)" },
   elite: { name: "Elite Refinishing Co.", account: "1427658725714830" },
 };
 
@@ -45,6 +50,8 @@ export async function handleMetaAds(request, env, pathname) {
 
   try {
     const summary = await fetchSummary(env, client, range);
+    if (client.website) summary.website = await websiteFromAds(env.DB, range, summary).catch(() => null);
+    delete summary.allCampaigns;
     return noStore(json({ available: true, ...summary }));
   } catch (e) {
     if (e instanceof MetaError) return noStore(json({ error: "meta", reason: e.message, code: e.code }, 502));
@@ -59,7 +66,7 @@ const londonToday = () =>
 const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
 // Both ends inclusive. No dates = last 30 days. Meta keeps ~37 months; we cap the span instead.
-function readRange(from, to) {
+export function readRange(from, to) {
   const today = londonToday();
   const until = isDay(to) ? (to > today ? today : to) : today;
   let since = isDay(from) ? from : addDays(until, -29);
@@ -69,7 +76,7 @@ function readRange(from, to) {
 }
 
 // ----------------------------------------------------------------------------- Meta
-class MetaError extends Error {
+export class MetaError extends Error {
   constructor(message, code) { super(message); this.code = code; }
 }
 
@@ -150,7 +157,7 @@ function metrics(r, customIds) {
   };
 }
 
-async function fetchSummary(env, client, range) {
+export async function fetchSummary(env, client, range) {
   const graph = makeGraph(env);
   const act = `act_${client.account}`;
   const common = "spend,impressions,clicks,inline_link_clicks,actions";
@@ -166,7 +173,8 @@ async function fetchSummary(env, client, range) {
     ins("ad", `ad_id,ad_name,adset_name,campaign_id,campaign_name,${common}`),
   ]);
 
-  const customIds = (customConversions || []).map((c) => String(c.id));
+  const customIds = (customConversions || []).map((c) => String(c.id))
+    .filter((id) => !client.conversions || client.conversions.includes(id));
   const t = totalsRows[0] || {};
   const totals = { ...metrics(t, customIds), frequency: t.frequency ? round(num(t.frequency)) : null };
 
@@ -180,7 +188,8 @@ async function fetchSummary(env, client, range) {
 
   // Custom conversions that actually happened in this range, by name.
   const conversions = (customConversions || [])
-    .map((c) => ({ id: String(c.id), name: c.name, count: totals.custom[String(c.id)] || 0 }))
+    .filter((c) => customIds.includes(String(c.id)))
+    .map((c) => ({ id: String(c.id), name: client.conversionLabel || c.name, count: totals.custom[String(c.id)] || 0 }))
     .filter((c) => c.count > 0)
     .sort((a, b) => b.count - a.count)
     .map((c) => ({ ...c, costEach: per(totals.spend, c.count) }));
@@ -198,13 +207,100 @@ async function fetchSummary(env, client, range) {
   campaigns.sort((a, b) => (b.status === "ACTIVE") - (a.status === "ACTIVE") || b.spend - a.spend);
 
   const ads = adRows
-    .map((r) => ({ id: r.ad_id, name: r.ad_name || r.ad_id, adset: r.adset_name || "", campaign: r.campaign_name || "", ...strip(metrics(r, customIds)) }))
+    .map((r) => ({ id: r.ad_id, name: r.ad_name || r.ad_id, adset: r.adset_name || "", campaign: r.campaign_name || "", campaignId: String(r.campaign_id || ""), ...strip(metrics(r, customIds)) }))
     .filter((a) => a.spend > 0 || a.impressions > 0)
     .sort((a, b) => b.spend - a.spend);
 
   return {
     account: { id: client.account, name: client.name, metaName: account.name || "", currency: account.currency || "GBP", timezone: account.timezone_name || "", status: account.account_status ?? null },
     range, totals: strip(totals), daily, conversions, campaigns, ads, fetchedAt: new Date().toISOString(),
+    // Names of every campaign in the account (not only those with delivery), for matching website visits.
+    allCampaigns: campaignsInfo.map((c) => ({ id: String(c.id), name: c.name || "" })),
+  };
+}
+
+// ----------------------------------------------------------------------------- website conversions
+// The website records each visit's utm tags. Leapfrog's ads use one of two tag sets:
+//   utm_source={{campaign.name}} & utm_medium={{ad.name}} & utm_campaign=<campaign name>
+//   utm_source=facebook & utm_medium=paid & utm_campaign=<campaign name>
+// so a visit belongs to a campaign when its utm_campaign (or utm_source) is that campaign's name, and to
+// an ad when its utm_medium is the name of an ad in that campaign. Paid Social visits from Facebook or
+// Instagram whose campaign name doesn't match (renamed since) still count, under "Other Meta ads".
+const norm = (v) => String(v || "").toLowerCase().replace(/[\u2012-\u2015]/g, "-").replace(/\+/g, " ").replace(/\s+/g, " ").trim();
+const META_SOURCE = /facebook|instagram|^fb$|^ig$|^meta$/;
+
+function ukOffsetMs(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000;
+}
+const ukMidnight = (day) => { const g = Date.parse(`${day}T00:00:00Z`); return g - ukOffsetMs(g); };
+const ukDayOf = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(ms));
+
+export function matchMetaVisit(r, campaignsByName, adsByName) {
+  const source = norm(r.source);
+  let campaignId = campaignsByName.get(norm(r.campaign)) || campaignsByName.get(source) || null;
+  let adId = null;
+  const ads = adsByName.get(norm(r.medium)) || [];
+  const ad = ads.find((a) => !campaignId || a.campaignId === campaignId) || null;
+  if (ad && (campaignId || ads.length === 1)) { adId = ad.id; campaignId = campaignId || ad.campaignId; }
+  const paidMeta = r.channel === "Paid Social" && META_SOURCE.test(source);
+  if (!campaignId && !paidMeta) return null;
+  return { campaignId, adId };
+}
+
+async function websiteFromAds(db, range, summary) {
+  if (!db) return null;
+  const start = ukMidnight(range.since), end = ukMidnight(addDays(range.until, 1));
+  const campaignsByName = new Map();
+  for (const c of [...summary.allCampaigns, ...summary.campaigns]) if (c.name && !campaignsByName.has(norm(c.name))) campaignsByName.set(norm(c.name), c.id);
+  const adsByName = new Map();
+  for (const a of summary.ads) {
+    const k = norm(a.name);
+    if (!adsByName.has(k)) adsByName.set(k, []);
+    adsByName.get(k).push({ id: String(a.id), campaignId: a.campaignId });
+  }
+
+  let sessions, convs;
+  try {
+    [sessions, convs] = await Promise.all([
+      db.prepare(`SELECT channel, source, medium, campaign FROM web_sessions WHERE started_at >= ? AND started_at < ?`).bind(start, end).all(),
+      db.prepare(`SELECT ts, form, page, name, company, channel, source, medium, campaign FROM web_conversions WHERE ts >= ? AND ts < ? ORDER BY ts DESC`).bind(start, end).all(),
+    ]);
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return null; // website analytics not set up here
+    throw e;
+  }
+
+  const blank = () => ({ visits: 0, enquiries: 0, downloads: 0 });
+  const byCampaign = {}, byAd = {}, totals = blank(), organic = { visits: 0, enquiries: 0, downloads: 0 };
+  const bump = (o, k) => { o[k] += 1; };
+  const daily = {};
+  for (const r of sessions.results || []) {
+    const m = matchMetaVisit(r, campaignsByName, adsByName);
+    if (!m) { if (r.channel === "Organic Social" && META_SOURCE.test(norm(r.source))) organic.visits++; continue; }
+    bump(totals, "visits");
+    bump(byCampaign[m.campaignId || "other"] ||= blank(), "visits");
+    if (m.adId) bump(byAd[m.adId] ||= blank(), "visits");
+  }
+  const list = [];
+  for (const r of convs.results || []) {
+    const kind = r.form === "guide" ? "downloads" : "enquiries";
+    const m = matchMetaVisit(r, campaignsByName, adsByName);
+    if (!m) { if (r.channel === "Organic Social" && META_SOURCE.test(norm(r.source))) organic[kind]++; continue; }
+    bump(totals, kind);
+    bump(byCampaign[m.campaignId || "other"] ||= blank(), kind);
+    if (m.adId) bump(byAd[m.adId] ||= blank(), kind);
+    const day = ukDayOf(r.ts);
+    (daily[day] ||= blank())[kind]++;
+    list.push({ ts: r.ts, form: r.form, page: r.page || "", name: r.name || "", company: r.company || "",
+      campaignId: m.campaignId, adId: m.adId, source: r.source || "", medium: r.medium || "", campaign: r.campaign || "" });
+  }
+  const spend = summary.totals.spend;
+  return {
+    ...totals, costPerEnquiry: per(spend, totals.enquiries), costPerConversion: per(spend, totals.enquiries + totals.downloads),
+    byCampaign, byAd, daily, list: list.slice(0, 500), organic,
   };
 }
 

@@ -10,6 +10,7 @@ import { handleNotifications, runScheduledChecks } from "./notifications.js";
 import { handleWebsite } from "./website.js";
 import { handleCariad } from "./cariad.js";
 import { handleMetaAds } from "./meta-ads.js";
+import { handleClientDashAdmin } from "./client-dash.js";
 import { handleClient, handleShareAdmin, refreshDueShares } from "./share.js";
 
 export default {
@@ -75,6 +76,8 @@ export default {
     if (cariad) return cariad;
 
     // Analytics → client Meta ad boards, e.g. Elite Refinishing Co. (worker/meta-ads.js, reads Meta directly).
+    const clientDash = await handleClientDashAdmin(request, env, pathname);   // Paid Socials client dashboards
+    if (clientDash) return clientDash;
     const metaAds = await handleMetaAds(request, env, pathname);
     if (metaAds) return metaAds;
 

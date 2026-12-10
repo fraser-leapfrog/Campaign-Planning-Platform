@@ -24,21 +24,22 @@
 import { json, requireAccess } from "./utils.js";
 import { ensureSchema, fetchCampaignData, todayLondon, addDays, campaignFromRow, screenFromRow } from "./billboard.js";
 import { agreedPercent } from "../public/billboard/model.js";
+import { findDashboard, dashboardApi, slugTakenByDashboard } from "./client-dash.js";
 
 const REFRESH_EVERY_MIN = 55;      // "hourly", allowing for the 15-minute cron
 const RETRY_AFTER_ERROR_MIN = 25;
 const KEEP_REFRESHING_DAYS = 3;    // after the end date, to pick up late-syncing plays; then the page is frozen
 const MAX_REFRESHES_PER_RUN = 3;   // each takes ~25 s
-const SESSION_DAYS = 30;
-const MAX_FAILED_LOGINS = 8;       // per link, per 15 minutes
+export const SESSION_DAYS = 30;
+export const MAX_FAILED_LOGINS = 8;       // per link, per 15 minutes
 const PBKDF2_ITERATIONS = 100000;  // the most Workers' WebCrypto allows
-const PUBLIC_BASE = "https://leapfrogadvertising.com/reports";   // what clients are sent
+export const PUBLIC_BASE = "https://leapfrogadvertising.com/reports";   // what clients are sent
 const SLUG = "[A-Za-z0-9_-]{4,64}";                              // in URLs (older links were random tokens)
-const SLUG_RULE = /^[a-z0-9](?:[a-z0-9-]{2,58})[a-z0-9]$/;       // what can be typed in: 4-60, lowercase, hyphens
+export const SLUG_RULE = /^[a-z0-9](?:[a-z0-9-]{2,58})[a-z0-9]$/;       // what can be typed in: 4-60, lowercase, hyphens
 
 // "Cariad Mortgage Solutions" -> "cariad-mortgage-solutions-k7m2". The 4 random characters keep it
 // unique and hard to guess; the password is still the real lock.
-function defaultSlug(clientName) {
+export function defaultSlug(clientName) {
   const base = String(clientName || "report").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "report";
   const chars = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -60,7 +61,7 @@ const SCHEMA = [
 ];
 
 let schemaReady = false;
-async function ensureShareSchema(env) {
+export async function ensureShareSchema(env) {
   await ensureSchema(env);   // campaigns table, incl. the share_* columns
   if (schemaReady) return;
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
@@ -68,12 +69,12 @@ async function ensureShareSchema(env) {
   schemaReady = true;
 }
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
 
 // --------------------------------------------------------------------------- crypto helpers
-const enc = new TextEncoder();
+export const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const randomB64url = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
@@ -83,17 +84,17 @@ async function pbkdf2(password, salt, iterations) {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
 }
 
-function sameBytes(a, b) {
+export function sameBytes(a, b) {
   if (a.byteLength !== b.byteLength) return false;
   return crypto.subtle.timingSafeEqual(a, b);
 }
 
-async function hashPassword(password) {
+export async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   return `pbkdf2$${PBKDF2_ITERATIONS}$${b64url(salt)}$${b64url(await pbkdf2(password, salt, PBKDF2_ITERATIONS))}`;
 }
 
-async function checkPassword(password, stored) {
+export async function checkPassword(password, stored) {
   const [kind, iter, salt, hash] = String(stored || "").split("$");
   if (kind !== "pbkdf2" || !hash) return false;
   return sameBytes(await pbkdf2(password, fromB64url(salt), Number(iter)), fromB64url(hash));
@@ -108,10 +109,10 @@ async function cookieKey(env) {
 }
 
 // The cookie is tied to the current password hash, so changing the password signs everyone out.
-async function sessionSig(env, token, exp, passwordHash) {
+export async function sessionSig(env, token, exp, passwordHash) {
   return b64url(await crypto.subtle.sign("HMAC", await cookieKey(env), enc.encode(`${token}|${exp}|${passwordHash}`)));
 }
-const cookieName = (token) => `lf_client_${token.slice(0, 12)}`;
+export const cookieName = (token) => `lf_client_${token.slice(0, 12)}`;
 
 async function hasSession(env, request, row) {
   const cookies = Object.fromEntries((request.headers.get("Cookie") || "").split(/;\s*/).filter(Boolean)
@@ -244,6 +245,7 @@ export async function handleShareAdmin(request, env, pathname) {
           throw new HttpError("Use 4–60 lowercase letters, numbers and hyphens for the address (e.g. cariad-november).", 400);
         }
       }
+      if (await slugTakenByDashboard(env, token)) throw new HttpError("A client dashboard already uses that address. Try a different one.", 409);
       const hash = password ? await hashPassword(password) : row.share_password;
       try {
         await env.DB.prepare(`UPDATE billboard_campaigns SET share_token=?, share_password=?, share_enabled=?, share_updated_at=?
@@ -284,6 +286,7 @@ const CLIENT_LIB = {
   "charts.js": "/billboard/charts.js",
   "logo.png": "/logo.png",
   "icon.png": "/icon.png",
+  "dash.js": "/client/dash.js",   // Paid Socials client dashboards (worker/client-dash.js)
 };
 // Poppins (the design-system typeface): every weight the page uses, Latin + Latin Extended.
 for (const w of [300, 400, 500, 600, 700]) {
@@ -292,15 +295,15 @@ for (const w of [300, 400, 500, 600, 700]) {
   }
 }
 
-const PRIVATE_HEADERS = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" };
+export const PRIVATE_HEADERS = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" };
 
-function withHeaders(res, extra = PRIVATE_HEADERS) {
+export function withHeaders(res, extra = PRIVATE_HEADERS) {
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(extra)) out.headers.set(k, v);
   return out;
 }
 
-function clientJson(data, status = 200, headers = {}) {
+export function clientJson(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...PRIVATE_HEADERS, ...headers } });
 }
 
@@ -322,12 +325,16 @@ export async function handleClient(request, env, pathname) {
     const target = CLIENT_LIB[match[1]];
     if (!target || request.method !== "GET") return new Response("Not found", { status: 404 });
     const res = await env.ASSETS.fetch(new Request(new URL(target, url), { method: "GET" }));
-    return withHeaders(res, { "Cache-Control": "public, max-age=3600", "X-Robots-Tag": "noindex" });
+    // Scripts revalidate (so an update reaches clients straight away); fonts and images cache for an hour.
+    return withHeaders(res, { "Cache-Control": /\.js$/.test(match[1]) ? "no-cache" : "public, max-age=3600", "X-Robots-Tag": "noindex" });
   }
 
   if ((match = pathname.match(new RegExp(`^/client/api/(${SLUG})(/login|/logout|/photo)?$`)))) {
     try {
       await ensureShareSchema(env);
+      // Paid Socials client dashboards share these addresses (worker/client-dash.js).
+      const dash = await findDashboard(env, match[1]);
+      if (dash) return await dashboardApi(request, env, dash, match[2] || "", base);
       return await clientApi(request, env, match[1], match[2] || "", base);
     } catch (e) {
       if (e instanceof HttpError) return clientJson({ error: e.message }, e.status);
@@ -339,7 +346,8 @@ export async function handleClient(request, env, pathname) {
   // The page itself, for any /client/<slug> address (the page reads the slug from the URL).
   if (request.method === "GET" && (match = pathname.match(new RegExp(`^/client/(${SLUG})(/?)$`)))) {
     if (match[2]) return new Response(null, { status: 301, headers: { Location: `${base}/${match[1]}` } });   // its files are relative
-    return withHeaders(await env.ASSETS.fetch(new Request(new URL("/client/", url), { method: "GET" })),
+    const dash = await findDashboard(env, match[1]).catch(() => null);
+    return withHeaders(await env.ASSETS.fetch(new Request(new URL(dash ? "/client/dash.html" : "/client/", url), { method: "GET" })),
       { ...PRIVATE_HEADERS, "Cache-Control": "no-cache" });
   }
   return new Response("Not found", { status: 404, headers: PRIVATE_HEADERS });
