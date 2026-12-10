@@ -997,7 +997,8 @@
   <!-- Analytics: one tab per thing we measure.
        Website = leapfrogadvertising.com (logic /website/website.js, API worker/website.js, data written by the website's own Worker).
        Cariad Mortgage Solutions = Facebook lead auto-booking (logic /cariad/cariad.js, API worker/cariad.js, which
-       proxies the cariad-lead-booker Worker on Cariad's own Cloudflare account). -->
+       proxies the cariad-lead-booker Worker on Cariad's own Cloudflare account).
+       Elite Refinishing Co. = Meta ad figures only (logic /meta-ads/meta-ads.js, API worker/meta-ads.js, which asks Meta directly). -->
   <div id="view-analytics-hub" hidden>
     <div class="page-head">
       <p class="eyebrow">Analytics</p>
@@ -1007,9 +1008,11 @@
     <div class="tabs sub-tabs" id="ah-subtabs" role="tablist" aria-label="Analytics section">
       <button class="tab-btn" role="tab" data-ah="website" aria-selected="true">Website</button>
       <button class="tab-btn" role="tab" data-ah="cariad" aria-selected="false">Cariad Mortgage Solutions</button>
+      <button class="tab-btn" role="tab" data-ah="elite" aria-selected="false">Elite Refinishing Co.</button>
     </div>
     <div id="view-website"><div id="web-analytics"></div></div>
     <div id="view-cariad" hidden><div id="cariad-dashboard"></div></div>
+    <div id="view-elite" class="ma-board" hidden><div id="elite-dashboard"></div></div>
   </div>
 </main>
 
@@ -1995,10 +1998,11 @@
     else document.title = `${btn.textContent.trim()} · The Pond`;
   });
 
-  // Analytics: Website / Cariad Mortgage Solutions sub-tabs. Each module renders into its own
+  // Analytics: Website / Cariad Mortgage Solutions / Elite Refinishing Co. sub-tabs. Each module renders into its own
   // container and is only loaded when its tab is opened.
   const AH_TABS = {
     website: { title: 'Website', desc: 'leapfrogadvertising.com: how many people visit, where they come from, and which visits turn into enquiries and guide downloads.', show: () => window.Website && window.Website.show() },
+    elite: { title: 'Elite Refinishing Co.', desc: 'Facebook and Instagram ads for Elite Refinishing: spend, leads and results by campaign and ad, straight from Meta.', show: () => window.MetaAds && window.MetaAds.show('elite', 'elite-dashboard', 'view-elite') },
     cariad: { title: 'Cariad Mortgage Solutions', desc: 'Facebook lead ads for Cariad: Meta\'s ad figures, the leads we email a booking link to, and their YouCanBookMe bookings. The client report link is at the top.', show: () => window.Cariad && window.Cariad.show() },
   };
   const ahSubtabs = document.getElementById('ah-subtabs');
@@ -2007,6 +2011,7 @@
     [...ahSubtabs.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.ah === sel)));
     document.getElementById('view-website').hidden = sel !== 'website';
     document.getElementById('view-cariad').hidden = sel !== 'cariad';
+    document.getElementById('view-elite').hidden = sel !== 'elite';
     document.getElementById('ah-title').textContent = AH_TABS[sel].title;
     document.getElementById('ah-desc').textContent = AH_TABS[sel].desc;
     document.title = `${AH_TABS[sel].title} · Analytics · The Pond`;
@@ -3385,7 +3390,7 @@
   // Hooks for the notifications bell (/notifications/notifications.js).
   window.LeapfrogBoard = {
     showPage(page) {
-      if (page === 'website' || page === 'cariad') { this.showPage('analytics'); showAnalyticsHub(page); return; }
+      if (page === 'website' || page === 'cariad' || page === 'elite') { this.showPage('analytics'); showAnalyticsHub(page); return; }
       const btn = els.pageTabs.querySelector(`[data-page="${page}"]`);
       if (btn && btn.getAttribute('aria-selected') !== 'true') btn.click();
     },
@@ -3415,6 +3420,8 @@
 <script type="module" src="/website/website.js"></script>
 <link rel="stylesheet" href="/cariad/cariad.css" />
 <script type="module" src="/cariad/cariad.js"></script>
+<link rel="stylesheet" href="/meta-ads/meta-ads.css" />
+<script type="module" src="/meta-ads/meta-ads.js"></script>
 
 </body>
 </html>

@@ -9,6 +9,7 @@ import { handleBillboard } from "./billboard.js";
 import { handleNotifications, runScheduledChecks } from "./notifications.js";
 import { handleWebsite } from "./website.js";
 import { handleCariad } from "./cariad.js";
+import { handleMetaAds } from "./meta-ads.js";
 import { handleClient, handleShareAdmin, refreshDueShares } from "./share.js";
 
 export default {
@@ -72,6 +73,10 @@ export default {
     // Analytics → Cariad Mortgage Solutions: proxies the cariad-lead-booker Worker (worker/cariad.js).
     const cariad = await handleCariad(request, env, pathname);
     if (cariad) return cariad;
+
+    // Analytics → client Meta ad boards, e.g. Elite Refinishing Co. (worker/meta-ads.js, reads Meta directly).
+    const metaAds = await handleMetaAds(request, env, pathname);
+    if (metaAds) return metaAds;
 
     // Notifications — the bell in the top bar (worker/notifications.js).
     const notes = await handleNotifications(request, env, pathname);
