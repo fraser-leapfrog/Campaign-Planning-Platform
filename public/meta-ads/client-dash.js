@@ -72,9 +72,22 @@ class Card {
 
     const parts = [head];
     if (s.enabled && url) parts.push(el("div", { class: "cd-link" }, el("code", {}, url)));
+    if (s.has_password) parts.push(this.passwordLine());
     if (this.open) parts.push(this.form(colour, logo));
     if (this.msg) parts.push(el("div", { class: "cd-msg" + (this.err ? " cd-err" : ""), role: this.err ? "alert" : "status" }, this.msg));
     this.root.replaceChildren(el("div", { class: "chart-card cd-card", style: `--cd-accent:${colour}` }, parts));
+  }
+
+  passwordLine() {
+    const s = this.s;
+    if (!s.password) {
+      return el("div", { class: "cd-pass" }, el("span", { class: "cd-k" }, "Password"),
+        el("span", { class: "cd-muted" }, "Set before passwords were shown here, so it can't be read back. Set a new one in Settings to see it."));
+    }
+    const shown = el("code", { class: "cd-secret" }, this.showPass ? s.password : "••••••••••");
+    return el("div", { class: "cd-pass" }, el("span", { class: "cd-k" }, "Password"), shown,
+      el("button", { type: "button", class: "btn btn-ghost cd-small", onclick: () => { this.showPass = !this.showPass; this.render(); } }, this.showPass ? "Hide" : "Show"),
+      el("button", { type: "button", class: "btn btn-ghost cd-small", onclick: (e) => copy(s.password, e.currentTarget) }, "Copy password"));
   }
 
   form(colour, logo) {
@@ -100,7 +113,10 @@ class Card {
     return el("div", { class: "cd-form" },
       el("div", { class: "cd-grid" },
         el("label", { class: "cd-field" }, el("span", {}, "Address"), el("div", { class: "cd-slug" }, el("span", { class: "cd-muted" }, "leapfrogadvertising.com/reports/"), slug)),
-        el("label", { class: "cd-field" }, el("span", {}, "Password for the client"), pass),
+        el("div", { class: "cd-field" }, el("span", {}, "Password for the client"),
+          el("div", { class: "cd-slug" }, pass, el("button", { type: "button", class: "btn btn-ghost cd-small", onclick: () => {
+            this.draft.password = makePassword(); this.render();
+          } }, "Make one"))),
         el("div", { class: "cd-field" }, el("span", {}, "Main colour"), el("div", { class: "cd-colour" }, picker, hex,
           s.custom_colour || this.draft.colour ? el("button", { type: "button", class: "linklike cd-small", onclick: () => this.save({ colour: null }, "Colour reset.") }, "Reset") : null)),
         el("div", { class: "cd-field" }, el("span", {}, "Logo"),
@@ -142,6 +158,14 @@ async function shrink(f) {
     if (data.length > 690_000) throw new Error("That logo is still too big after shrinking. Try a simpler image.");
     return data;
   } finally { URL.revokeObjectURL(url); }
+}
+
+// Easy to read out and type: no 0/O, 1/l/I. 12 characters ≈ 70 bits.
+function makePassword() {
+  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const n = crypto.getRandomValues(new Uint32Array(12));
+  const raw = [...n].map((x) => chars[x % chars.length]).join("");
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
 }
 
 async function copy(text, btn) {

@@ -3,7 +3,9 @@
 // few minutes); Cariad's page also shows its bookings and leads from the cariad-lead-booker Worker.
 //
 //   Internal (behind Cloudflare Access, from the Paid Socials sub-tabs):
-//     GET /api/client-dash/:client    settings: { enabled, slug, public_url, path, has_password, colour, has_logo }
+//     GET /api/client-dash/:client    settings: { enabled, slug, public_url, path, has_password, password, colour, has_logo }
+//       (password: Fraser wants the team to be able to see and copy it here, so a readable copy is kept in
+//       password_plain next to the hash the sign-in checks. Only this Access-protected route ever returns it.)
 //     PUT /api/client-dash/:client    { enabled?, password?, slug?, colour?, logo? (data: URL, or null to remove) }
 //
 //   Public, for clients: https://leapfrogadvertising.com/reports/<slug> (the same addresses as the Billboard
@@ -50,6 +52,8 @@ let schemaReady = false;
 async function ensureDashSchema(env) {
   if (schemaReady) return;
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+  try { await env.DB.prepare("ALTER TABLE client_dashboards ADD COLUMN password_plain TEXT").run(); }
+  catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   schemaReady = true;
 }
 
@@ -84,12 +88,13 @@ export async function handleClientDashAdmin(request, env, pathname) {
 
     let b;
     try { b = await request.json(); } catch (_) { throw new HttpError("Bad JSON", 400); }
-    const cur = row || { slug: null, password: null, enabled: 0, colour: null, logo: null, logo_updated_at: null };
+    const cur = row || { slug: null, password: null, password_plain: null, enabled: 0, colour: null, logo: null, logo_updated_at: null };
     const next = { ...cur };
 
     if (typeof b.password === "string" && b.password.trim()) {
       if (b.password.trim().length < 6) throw new HttpError("Use at least 6 characters for the password.", 400);
       next.password = await hashPassword(b.password.trim());
+      next.password_plain = b.password.trim();
     }
     if (typeof b.slug === "string" && b.slug.trim()) {
       const slug = b.slug.trim().toLowerCase();
@@ -118,11 +123,11 @@ export async function handleClientDashAdmin(request, env, pathname) {
     if (next.enabled && !next.password) throw new HttpError("Set a password for the client first.", 400);
 
     try {
-      await env.DB.prepare(`INSERT INTO client_dashboards (client, slug, password, enabled, colour, logo, logo_updated_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(client) DO UPDATE SET slug=excluded.slug, password=excluded.password,
+      await env.DB.prepare(`INSERT INTO client_dashboards (client, slug, password, password_plain, enabled, colour, logo, logo_updated_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(client) DO UPDATE SET slug=excluded.slug, password=excluded.password, password_plain=excluded.password_plain,
         enabled=excluded.enabled, colour=excluded.colour, logo=excluded.logo, logo_updated_at=excluded.logo_updated_at,
         updated_at=excluded.updated_at`)
-        .bind(client, next.slug, next.password, next.enabled, next.colour, next.logo, next.logo_updated_at, new Date().toISOString()).run();
+        .bind(client, next.slug, next.password, next.password_plain ?? null, next.enabled, next.colour, next.logo, next.logo_updated_at, new Date().toISOString()).run();
     } catch (e) {
       if (String(e).includes("UNIQUE")) throw new HttpError("Another dashboard already uses that address. Try a different one.", 409);
       throw e;
@@ -140,6 +145,7 @@ function settings(client, row) {
   return {
     client, name: DASH_CLIENTS[client].name,
     enabled: !!(row && row.enabled), has_password: !!(row && row.password),
+    password: (row && row.password_plain) || null,   // null for a password set before copies were kept
     slug: (row && row.slug) || null,
     path: row && row.slug ? `/client/${row.slug}` : null,                 // preview on The Pond
     public_url: row && row.slug ? `${PUBLIC_BASE}/${row.slug}` : null,    // what the client gets

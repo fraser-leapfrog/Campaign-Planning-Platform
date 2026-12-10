@@ -91,3 +91,6 @@
 .cd-small { font-size: 12.5px; }
 .cd-msg { margin-top: 10px; font-size: 13px; color: #1d7a43; }
 .cd-msg.cd-err { color: #a12b2b; }
+.cd-pass { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13px; }
+.cd-k { font-weight: 600; color: var(--text-muted); font-size: 12.5px; }
+.cd-secret { font-size: 13px; letter-spacing: .02em; }
