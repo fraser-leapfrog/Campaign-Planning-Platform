@@ -272,7 +272,7 @@ async function cariadFor(env, range) {
     const res = await send(`${base}/report/api/data?${q}`, { headers: { Cookie: cookie, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`data ${res.status}`);
     const d = await res.json();
-    return { summary: d.summary, leads: d.leads || [], websiteBookings: d.websiteBookings || [] };
+    return { summary: d.summary, leads: d.leads || [], websiteBookings: d.websiteBookings || [], bookings: d.bookings || null, trackingSince: d.trackingSince || null };
   } catch (e) {
     console.error("client dash cariad error", String((e && e.message) || e));
     return { error: "Bookings aren't available right now. Please try again shortly." };

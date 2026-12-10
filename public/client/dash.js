@@ -133,7 +133,7 @@ function render() {
   ];
   if (state.error) parts.push(el("div", { class: "banner", role: "alert" }, state.error));
   if (d) {
-    if (d.bookings) parts.push(...bookingsSection(d.bookings));
+    if (d.bookings) parts.push(...bookingsSection(d.bookings, d.range));
     parts.push(...adsSection(d.meta, !!d.bookings));
   }
   $("app").replaceChildren(...parts);
@@ -155,23 +155,29 @@ function table(cols, rows, emptyText) {
 }
 
 // Cariad: bookings first, then leads (their own records, from the booking system).
-function bookingsSection(b) {
-  const out = [el("h2", {}, "Bookings and leads"), el("p", { class: "note" }, "Every booking and lead received in these dates, from the booking system.")];
+// "Bookings" = every booking on the YouCanBookMe page, whether or not the person filled in a lead form first.
+function bookingsSection(b, range) {
+  const out = [el("h2", {}, "Bookings and leads")];
   if (b.error) return [...out, el("div", { class: "banner" }, b.error)];
   const s = b.summary || { leads: 0, booked: 0, websiteBookings: 0 };
+  const list = b.bookings || b.websiteBookings;
+  const total = s.bookings ?? s.booked + s.websiteBookings;
+  const viaForm = s.fromLeadForm ?? s.booked;
+  const since = b.trackingSince && (!range || !range.since || range.since < b.trackingSince)
+    ? ` Bookings are recorded from ${new Date(b.trackingSince + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, when booking tracking started.` : "";
+  out.push(el("p", { class: "note" }, "Every booking made on the booking page, and every lead from the Facebook lead forms, in these dates." + since));
   const contact = (kind, v) => (v ? el("a", { href: (kind === "tel" ? "tel:" : "mailto:") + v }, v) : "–");
+  const formFirst = (x) => (x.fromLeadForm === undefined ? "–" : x.fromLeadForm ? "Yes" : "No");
   out.push(
     el("section", { class: "kpis" },
-      kpi("Bookings", int(s.booked + s.websiteBookings), `${s.booked} from lead forms · ${s.websiteBookings} from the website`, true),
-      kpi("Website bookings", int(s.websiteBookings), "booked on the booking page"),
-      kpi("Lead form bookings", int(s.booked), s.leads ? Math.round((s.booked / s.leads) * 100) + "% of leads booked" : null),
-      kpi("Leads", int(s.leads), "from the Facebook lead forms")),
+      kpi("Bookings", int(total), total ? `${int(viaForm)} had filled in a lead form first` : "booked on the booking page", true),
+      kpi("Leads", int(s.leads), s.leads ? `from the lead forms · ${Math.round((s.booked / s.leads) * 100)}% have booked` : "from the Facebook lead forms")),
     el("div", { class: "card" },
-      el("div", { class: "card-head" }, el("h3", {}, "Website bookings"), el("span", { class: "muted" }, int(b.websiteBookings.length))),
-      table([["Booked on"], ["Name"], ["Phone"], ["Email"], ["Appointment"]],
-        b.websiteBookings.map((x) => x.removed ? [when(x.booked), el("span", { class: "muted" }, "Removed"), "–", "–", when(x.appointment)]
-          : [when(x.booked), x.name || "–", contact("tel", x.phone), contact("mail", x.email), when(x.appointment)]),
-        "No website bookings in these dates.")),
+      el("div", { class: "card-head" }, el("h3", {}, "Bookings"), el("span", { class: "muted" }, int(list.length))),
+      table([["Booked on"], ["Name"], ["Phone"], ["Email"], ["Appointment"], ["Lead form first?"]],
+        list.map((x) => x.removed ? [when(x.booked), el("span", { class: "muted" }, "Removed"), "–", "–", when(x.appointment), formFirst(x)]
+          : [when(x.booked), x.name || "–", contact("tel", x.phone), contact("mail", x.email), when(x.appointment), formFirst(x)]),
+        "No bookings in these dates.")),
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h3", {}, "Leads"), el("span", { class: "muted" }, int(b.leads.length))),
       table([["Received"], ["Name"], ["Phone"], ["Email"], ["Status"]],
