@@ -2015,7 +2015,7 @@
   // renders into its own container and is only loaded when its tab is opened.
   const PS_TABS = {
     leapfrog: { title: 'Leapfrog Advertising', desc: 'Leapfrog\'s own Facebook and Instagram ads: spend, leads and results by campaign and ad, straight from Meta.', show: () => window.MetaAds && window.MetaAds.show('leapfrog', 'leapfrog-ads-dashboard', 'view-leapfrog-ads') },
-    cariad: { title: 'Cariad Mortgage Solutions', desc: 'Facebook lead ads for Cariad: Meta\'s ad figures, the leads we email a booking link to, and their YouCanBookMe bookings. The client dashboard (Cariad's live results page) is set up at the top.', show: () => { if (window.ClientDash) window.ClientDash.show('cariad', 'cariad-client-dash'); return window.Cariad && window.Cariad.show(); } },
+    cariad: { title: 'Cariad Mortgage Solutions', desc: 'Facebook lead ads for Cariad: Meta\'s ad figures, the leads we email a booking link to, and their YouCanBookMe bookings. The client dashboard (Cariad\'s live results page) is set up at the top.', show: () => { if (window.ClientDash) window.ClientDash.show('cariad', 'cariad-client-dash'); return window.Cariad && window.Cariad.show(); } },
     elite: { title: 'Elite Refinishing Co.', desc: 'Facebook and Instagram ads for Elite Refinishing: spend, leads and results by campaign and ad, straight from Meta.', show: () => { if (window.ClientDash) window.ClientDash.show('elite', 'elite-client-dash'); return window.MetaAds && window.MetaAds.show('elite', 'elite-dashboard', 'view-elite'); } },
   };
   const PS_VIEWS = { leapfrog: 'view-leapfrog-ads', cariad: 'view-cariad', elite: 'view-elite' };
