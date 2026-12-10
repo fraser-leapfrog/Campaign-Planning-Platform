@@ -80,7 +80,7 @@ class Board {
 
   visible() {
     const v = document.getElementById(this.viewId);
-    return v && !v.hidden && !document.getElementById("view-analytics-hub").hidden;
+    return v && !v.hidden && !document.getElementById("view-socials").hidden;
   }
 
   async show() {

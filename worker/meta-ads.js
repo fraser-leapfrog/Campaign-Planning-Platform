@@ -1,4 +1,4 @@
-// Analytics → client Meta ad boards (first one: Elite Refinishing Co.).
+// Paid Socials → Meta ad boards (Leapfrog Advertising and Elite Refinishing Co.).
 // Reads the client's ad account straight from Meta's Marketing API (Insights), so there's no
 // database and nothing to keep in sync: every load asks Meta for the chosen dates.
 //
@@ -18,6 +18,7 @@ import { json, requireAccess } from "./utils.js";
 
 // One entry per client board. `account` is the numeric ad account id (without act_).
 export const META_CLIENTS = {
+  leapfrog: { name: "Leapfrog Advertising", account: "1346586610249286" },
   elite: { name: "Elite Refinishing Co.", account: "1427658725714830" },
 };
 

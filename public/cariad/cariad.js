@@ -61,7 +61,7 @@ export async function show() {
   if (!timer) timer = setInterval(() => { if (isVisible() && !document.hidden && state.openId === null) load(); }, 60000);
   await load();
 }
-const isVisible = () => { const v = $("view-cariad"); return v && !v.hidden && !$("view-analytics-hub").hidden; };
+const isVisible = () => { const v = $("view-cariad"); return v && !v.hidden && !$("view-socials").hidden; };
 
 function build() {
   built = true;
