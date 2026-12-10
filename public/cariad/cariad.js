@@ -57,7 +57,6 @@ let built = false;
 let timer = null;
 export async function show() {
   if (!built) build();
-  if (state.report === undefined) loadReportAccess();
   if (!timer) timer = setInterval(() => { if (isVisible() && !document.hidden && state.openId === null) load(); }, 60000);
   await load();
 }
@@ -196,7 +195,6 @@ function render() {
     ? el("div", { class: "cr-env" }, el("strong", {}, state.environment.toUpperCase() + " COPY"), " Demo and test bookings, not Cariad's live data.")
     : null;
   body.replaceChildren(...[env,
-    renderReportAccess(),
     el("h3", { class: "cr-section" }, "Facebook & Instagram ads"),
     el("p", { class: "cr-note" }, "Meta's own figures for these dates. Bookings = YouCanBookMe bookings Meta credits to the ads. The form and ad filters don't apply here."),
     renderAdKpis(), renderAdTable(),
@@ -241,50 +239,6 @@ function renderAdTable() {
         num("Spent", gbp(a.spend)), num("Impressions", int(a.impressions)), num("Link clicks", int(a.linkClicks)),
         num("CTR", orDash(a.ctr, (v) => v.toFixed(2) + "%")), num("Leads", int(a.leads)),
         num("Cost per lead", orDash(a.costPerLead, gbp)), num("Bookings", int(a.conversions))))))));
-}
-
-// ----------------------------------------------------------------------------- client report access
-async function loadReportAccess() {
-  state.report = null;
-  try {
-    const res = await fetch("/api/cariad/report-access", { headers: { Accept: "application/json" }, cache: "no-store" });
-    state.report = res.ok ? await res.json() : { error: "The server said " + res.status };
-  } catch (e) {
-    state.report = { error: e.message };
-  }
-  if (state.stats && !state.notConnected) render();
-}
-
-function copyButton(label, text) {
-  const b = el("button", { type: "button", class: "btn btn-ghost cr-small", onclick: async () => {
-    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
-    catch { b.textContent = "Couldn't copy"; }
-    setTimeout(() => { b.textContent = label; }, 1500);
-  } }, label);
-  return b;
-}
-
-function renderReportAccess() {
-  const r = state.report;
-  if (!r) return null;
-  const pass = r.password
-    ? (() => {
-        const shown = el("code", { class: "cr-secret" }, "••••••••••••");
-        let visible = false;
-        const toggle = el("button", { type: "button", class: "btn btn-ghost cr-small", onclick: () => {
-          visible = !visible; shown.textContent = visible ? r.password : "••••••••••••"; toggle.textContent = visible ? "Hide" : "Show";
-        } }, "Show");
-        return el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Password"), shown, toggle, copyButton("Copy password", r.password));
-      })()
-    : el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Password"),
-        el("span", { class: "cr-muted" }, r.error ? "Couldn't load: " + r.error : "Not set: add the CARIAD_REPORT_PASSWORD secret to The Pond"));
-  return el("div", { class: "chart-card cr-access" },
-    el("div", { class: "cr-access-head" },
-      el("h2", {}, "Client report"),
-      el("span", { class: "cr-muted" }, "Read-only page for Cariad: ad figures, leads and bookings. Signs in with the password only.")),
-    r.url ? el("div", { class: "cr-access-line" }, el("span", { class: "cr-access-k" }, "Link"),
-      el("a", { href: r.url, target: "_blank", rel: "noopener" }, r.url), copyButton("Copy link", r.url)) : null,
-    pass);
 }
 
 function renderWeb() {
