@@ -106,6 +106,9 @@ table.perf th, table.perf td { font-size: inherit; }
 .ref-key { float: right; text-transform: none; letter-spacing: 0; color: var(--plum); font-weight: 600; font-size: 9.5pt; }
 .ref-key i { display: inline-block; width: 18pt; height: 2.5pt; background: #e43f84; vertical-align: middle;
              margin-right: 6pt; border-radius: 1pt; }
+/* "Part week/month" key: a lighter bar swatch, next to the agreed key */
+.ref-key.part { margin-left: 12pt; }
+.ref-key.part i { width: 9pt; height: 9pt; background: #c4a1e0; border-radius: 2pt; }
 
 /* ---------- on-screen view (hidden when printing / saving as PDF) ---------- */
 @media screen {

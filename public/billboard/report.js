@@ -2,7 +2,7 @@
 // Open as /billboard/report.html?id=<campaign id>&through=<YYYY-MM-DD>. "Save as PDF" uses the
 // browser's print-to-PDF (Chrome/Edge), so the output is the same Chromium rendering as the local tool.
 
-import { buildModel, fmtInt, fmtHM, fmtHMS, periodParts, versusText, reportBasename, niceDate, longDate } from "./model.js";
+import { buildModel, fmtInt, fmtHM, fmtHMS, periodParts, versusText, reportBasename, niceDate, longDate, chartGrain, groupDays } from "./model.js";
 import { columnChart } from "./charts.js";
 
 const ROWS_FIRST_SLIDE = 8;    // table rows under the tiles on the detail slide
@@ -97,14 +97,15 @@ function buildSlides(model, photo, focus = [50, 50]) {
     if (c.split_by_screen) {
       for (const s of model.screens) {
         const rate = showLine ? s[avd.key] : null;   // this screen's agreed plays per week
-        out.push(dailySlide(model, `Daily Performance: ${s.name}`, model.byDay([s]),
+        out.push(dailySlide(model, `${PERF_TITLE[chartGrain(c.start_date, c.end_date, model.end)]}: ${s.name}`, model.byDay([s]),
           footfall && !!s.datajam_device, rate ? rate / 7 : null));
       }
       if (footfall) for (const g of model.footfallGroups()) {
         out.push(timeOfDaySlide(model, `Footfall by Time of Day: ${g.location}`, g.screens));
       }
     } else {
-      out.push(dailySlide(model, "Daily Performance", model.byDay(), footfall, showLine ? avd.weekly / 7 : null));
+      out.push(dailySlide(model, PERF_TITLE[chartGrain(c.start_date, c.end_date, model.end)], model.byDay(), footfall,
+        showLine ? avd.weekly / 7 : null));
       if (footfall) out.push(timeOfDaySlide(model, "Footfall by Time of Day", model.screens));
     }
   }
@@ -112,19 +113,33 @@ function buildSlides(model, photo, focus = [50, 50]) {
 }
 
 // Page 3: plays per day (with the optional agreed line), plus impressions per day when footfall is on.
+// Long campaigns use weekly or monthly bars, by the same rule as the client page (chartGrain in model.js).
+// Weeks and months the report only partly covers are drawn lighter.
+const PERF_TITLE = { day: "Daily Performance", week: "Weekly Performance", month: "Monthly Performance" };
+const DAYS_PER = { day: 1, week: 7, month: 365.25 / 12 };
 function dailySlide(model, title, days, footfall, agreedDay) {
-    const labelEvery = Math.max(1, Math.ceil(days.length / (footfall ? 8 : 14)));
-    const labels = days.map((d) => niceDate(d.date, { year: false }));
+    const c = model.campaign;
+    const grain = chartGrain(c.start_date, c.end_date, model.end);
+    const bars = grain === "day"
+      ? days.map((d) => ({ label: niceDate(d.date, { year: false }), plays: d.plays, impressions: d.impressions || 0, part: false }))
+      : groupDays(days, grain, c.start_date, model.end);
+    const part = bars.flatMap((b, i) => (b.part ? [i] : []));
+    const per = `per ${grain}`;
+    const agreed = agreedDay ? agreedDay * DAYS_PER[grain] : null;   // a month's line is an average-length month
+    const labelEvery = Math.max(1, Math.ceil(bars.length / (footfall ? 8 : 14)));
+    const labels = bars.map((b) => b.label);
     const w = footfall ? 536 : 1130;
-    const key = agreedDay ? `<span class="ref-key"><i></i>Agreed: ${fmtInt(agreedDay)} per day</span>` : "";
-    const playsChart = columnChart(labels, days.map((d) => d.plays), { width: w, height: 440, labelEvery, axisFont: 14,
-      refValue: agreedDay, title: "Plays per day" });
+    const key = (agreed ? `<span class="ref-key"><i></i>Agreed: ${fmtInt(agreed)} ${per}</span>` : "") +
+      (part.length ? `<span class="ref-key part"><i></i>Part ${grain}</span>` : "");
+    const playsChart = columnChart(labels, bars.map((b) => b.plays), { width: w, height: 440, labelEvery, axisFont: 14,
+      refValue: agreed, title: `Plays ${per}`, partialIndex: part });
     return `<div class="slide">${header(title)}
       ${footfall
-        ? `<div class="panel left"><div class="cap">Plays per day${key}</div>${playsChart}</div>
-           <div class="panel right"><div class="cap">Potential impressions per day</div>
-           ${columnChart(labels, days.map((d) => d.impressions || 0), { width: w, height: 440, labelEvery, axisFont: 14, title: "Potential impressions per day" })}</div>`
-        : `<div class="panel full"><div class="cap">Plays per day${key}</div>${playsChart}</div>`}
+        ? `<div class="panel left"><div class="cap">Plays ${per}${key}</div>${playsChart}</div>
+           <div class="panel right"><div class="cap">Potential impressions ${per}${part.length ? `<span class="ref-key part"><i></i>Part ${grain}</span>` : ""}</div>
+           ${columnChart(labels, bars.map((b) => b.impressions), { width: w, height: 440, labelEvery, axisFont: 14,
+             title: `Potential impressions ${per}`, partialIndex: part })}</div>`
+        : `<div class="panel full"><div class="cap">Plays ${per}${key}</div>${playsChart}</div>`}
       <div class="foot-source">Source: Navori${footfall ? " (plays), Datajam (impressions)" : ""}</div></div>`;
 }
 

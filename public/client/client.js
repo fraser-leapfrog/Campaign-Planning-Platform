@@ -2,7 +2,7 @@
 // (GET /client/api/<token>). Uses the same maths as the PDF report (billboard/model.js), served
 // via /client/lib so nothing else in the app is reachable from here.
 
-import { buildModel, fmtInt, fmtHM, niceDate } from "./lib/model.js";
+import { buildModel, fmtInt, fmtHM, niceDate, chartGrain, groupDays } from "./lib/model.js";
 import { columnChart } from "./lib/charts.js";
 
 // leapfrogadvertising.com/reports/<slug> (what clients get) or /client/<slug> (The Pond preview).
@@ -15,42 +15,6 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const toDate = (s) => new Date(`${s}T00:00:00Z`);
 const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 86400000);
 const addDays = (s, n) => { const d = toDate(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const addMonths = (s, n) => { const d = toDate(s); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-// Long campaigns get fewer, bigger bars: weekly once the campaign runs 3 months or more (judged on the whole
-// campaign, start to end date), monthly at 6 months or more. A monthly campaign stays weekly until it has 3 months
-// of numbers (start to `through`), so its first months aren't just one or two bars.
-function chartGrain(start, end, through) {
-  if (end >= addMonths(start, 6) && through >= addMonths(start, 3)) return "month";
-  return end >= addMonths(start, 3) ? "week" : "day";
-}
-
-// Adds the days up into weeks (7-day blocks from the start date, labelled with their first day) or calendar
-// months. A bar is "part" when some of its days are still to come, or fall outside the campaign.
-function groupDays(days, grain, start, completeEnd) {
-  const groups = new Map();
-  for (const x of days) {
-    let key, first, size;
-    if (grain === "week") {
-      first = addDays(start, Math.floor(daysBetween(start, x.date) / 7) * 7);
-      key = first; size = 7;
-    } else {
-      key = x.date.slice(0, 7); first = `${key}-01`;
-      size = daysBetween(first, addMonths(first, 1));
-    }
-    const g = groups.get(key) || { first, size, plays: 0, impressions: 0, done: 0 };
-    g.plays += x.plays; g.impressions += x.impressions || 0;
-    if (x.date <= completeEnd) g.done += 1;
-    groups.set(key, g);
-  }
-  const list = [...groups.values()];
-  return list.map((g, i) => ({
-    label: grain === "week" ? niceDate(g.first, { year: false })
-      : `${MONTHS[+g.first.slice(5, 7) - 1]}${i === 0 || g.first.slice(5, 7) === "01" ? ` ${g.first.slice(0, 4)}` : ""}`,
-    plays: g.plays, impressions: g.impressions, part: g.done < g.size,
-  }));
-}
 
 let data = null;
 
