@@ -52,6 +52,10 @@ body { margin: 0; font-family: var(--font); color: #000; }
 .cover.nophoto .headline { left: 43pt; width: 882pt; top: 140pt; }
 .cover.nophoto .locations { left: 230pt; width: 500pt; top: 262pt; }
 .cover.nophoto .source { left: 43pt; }
+/* "Footfall tracking became live on …": under the location rows */
+.track-note { margin-top: 4pt; font-size: 9.5pt; line-height: 1.35; color: var(--plum); }
+/* 4 rows + the note: slimmer rows, so the note stays clear of the logo */
+.locations.compact.has-note .loc { height: 36pt; margin-bottom: 6pt; }
 .source { position: absolute; left: 501pt; top: 492pt; font-size: 11.5pt; font-weight: 600; color: var(--mauve); }
 .logo { position: absolute; right: 41pt; top: 457pt; width: 202pt; }
 .logo img { width: 100%; display: block; }

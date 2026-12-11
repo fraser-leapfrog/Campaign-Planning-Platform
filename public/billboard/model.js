@@ -22,6 +22,14 @@ export function buildModel(raw) {
   const daily = new Map();
   for (const f of footfall) daily.set(`${f.device}|${f.date}`, f.hours.reduce((a, b) => a + b, 0));
 
+  // When each JamBox went live: its first day with any footfall. Before that Datajam sends nothing, or
+  // all-zero days, so a sensor installed after the campaign started must not count those days in averages.
+  const liveFrom = new Map();
+  for (const f of footfall) {
+    if (f.hours.some((v) => v > 0) && (!liveFrom.has(f.device) || f.date < liveFrom.get(f.device))) liveFrom.set(f.device, f.date);
+  }
+  const liveDays = (dev) => (liveFrom.has(dev) ? days.filter((d) => d >= liveFrom.get(dev)).length : 0);
+
   const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
   const impressions = (scr, ds) => {
     if (!includeFootfall) return null;
@@ -111,11 +119,46 @@ export function buildModel(raw) {
       return out;
     },
 
+    // Average impressions per hour of the day. Each JamBox is averaged over the days since it went live.
     hourlyProfile(scr = screens) {
       const devices = new Set(scr.filter((s) => s.datajam_device).map((s) => s.datajam_device));
       const per = Array(24).fill(0);
-      for (const f of footfall) if (devices.has(f.device)) f.hours.forEach((v, h) => { per[h] += v; });
-      return per.map((v, h) => ({ hour: h, avg: v / (days.length || 1) }));
+      for (const f of footfall) {
+        if (devices.has(f.device) && f.date >= (liveFrom.get(f.device) || "9999")) {
+          f.hours.forEach((v, h) => { per[h] += v / liveDays(f.device); });
+        }
+      }
+      return per.map((v, h) => ({ hour: h, avg: v }));
+    },
+
+    // Average impressions per day for these screens' JamBoxes, each over the days since it went live.
+    dailyImpressionsAvg(scr = screens) {
+      const devices = [...new Set(scr.filter((s) => s.datajam_device).map((s) => s.datajam_device))];
+      let avg = 0;
+      for (const dev of devices) if (liveDays(dev)) avg += impressions([{ datajam_device: dev }], days) / liveDays(dev);
+      return avg;
+    },
+
+    // Days counted in the averages above (from the earliest go-live among these screens' JamBoxes).
+    footfallDays(scr = screens) {
+      const devices = scr.filter((s) => s.datajam_device).map((s) => s.datajam_device);
+      return Math.max(0, ...devices.map(liveDays));
+    },
+
+    // JamBoxes that went live after the campaign started: [{ location, date }], earliest first.
+    lateFootfall() {
+      return m.footfallGroups().filter((g) => liveFrom.has(g.device) && liveFrom.get(g.device) > campaign.start_date)
+        .map((g) => ({ location: g.location, date: liveFrom.get(g.device) })).sort((a, b) => a.date.localeCompare(b.date));
+    },
+
+    // The line for client pages and the PDF, or "" when every JamBox was live from the start.
+    footfallLiveNote() {
+      const late = m.lateFootfall();
+      if (!late.length) return "";
+      const dates = [...new Set(late.map((x) => x.date))];
+      const when = dates.length === 1 ? longDate(dates[0])
+        : late.map((x) => `${longDate(x.date)} at ${x.location}`).join(", ").replace(/, ([^,]*)$/, " and $1");
+      return `Footfall tracking became live on ${when}, so this report only includes footfall tracking since then.`;
     },
 
     // Agreed figures for the client-facing report and CSV: null when "Show agreed plays" is off.

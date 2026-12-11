@@ -60,8 +60,9 @@ function buildSlides(model, photo, focus = [50, 50]) {
     ${photo ? `<div class="photo" style="background-image:url('${photo}'); background-position:${Number(focus[0])}% ${Number(focus[1])}%"></div>` : ""}
     <div class="headline"><div class="num">${headline.value}</div><div class="label">${esc(headline.label)}</div>
       ${headline.sub ? `<div class="sub">${esc(headline.sub)}</div>` : ""}</div>
-    <div class="locations${headline.rows.length > 3 ? " compact" : ""}">
+    <div class="locations${headline.rows.length > 3 ? " compact" : ""}${footfall && model.footfallLiveNote() ? " has-note" : ""}">
       ${headline.rows.map((r) => `<div class="loc"><div class="n">${r.value}</div><div class="name">${esc(r.name)}</div></div>`).join("")}
+      ${footfall && model.footfallLiveNote() ? `<div class="track-note">${esc(model.footfallLiveNote())}</div>` : ""}
     </div>
     <div class="source">Source: ${esc(headline.source)}</div>
     <div class="logo"><img src="/billboard/logo.png" alt="Leapfrog Advertising"></div>
@@ -130,7 +131,6 @@ function dailySlide(model, title, days, footfall, agreedDay) {
 // Page 4: average impressions per hour, busiest hour/day, daily average, for the given screens' sensors.
 function timeOfDaySlide(model, title, screens) {
       const days = model.byDay(screens);
-      const total = days.reduce((a, d) => a + (d.impressions || 0), 0);
       const hourly = model.hourlyProfile(screens);
       const peakH = hourly.reduce((a, b) => (b.avg > a.avg ? b : a));
       const peakD = days.reduce((a, b) => ((b.impressions || 0) > (a.impressions || 0) ? b : a));
@@ -143,7 +143,7 @@ function timeOfDaySlide(model, title, screens) {
             <div class="sub">${fmtInt(peakH.avg)} impressions on an average day</div></div>
           <div class="tile"><div class="num">${esc(niceDate(peakD.date, { year: false, dow: true }))}</div><div class="label">Busiest day</div>
             <div class="sub">${fmtInt(peakD.impressions)} impressions</div></div>
-          <div class="tile"><div class="num">${fmtInt(total / Math.max(days.length, 1))}</div><div class="label">Daily average</div>
+          <div class="tile"><div class="num">${fmtInt(model.dailyImpressionsAvg(screens))}</div><div class="label">Daily average</div>
             <div class="sub">potential impressions per day</div></div>
         </div>
         <div class="foot-source">Source: Datajam</div></div>`;

@@ -2,7 +2,7 @@
 // (GET /client/api/<token>). Uses the same maths as the PDF report (billboard/model.js), served
 // via /client/lib so nothing else in the app is reachable from here.
 
-import { buildModel, fmtInt, fmtHM, niceDate, longDate } from "./lib/model.js";
+import { buildModel, fmtInt, fmtHM, niceDate } from "./lib/model.js";
 import { columnChart } from "./lib/charts.js";
 
 // leapfrogadvertising.com/reports/<slug> (what clients get) or /client/<slug> (The Pond preview).
@@ -177,25 +177,9 @@ function render() {
   const today = partial ? days[days.length - 1] : null;
   const footfall = d.include_footfall && t.impressions !== null;
 
-  // A JamBox installed after the campaign started has nothing (or only zeros) before its first day of footfall.
-  // Each JamBox's go-live date is its first day with any footfall; if that's after the start, say so.
-  let trackingNote = "";
-  if (footfall) {
-    const firstDay = new Map();
-    for (const f of d.footfall) {
-      if (f.hours.some((v) => v > 0) && (!firstDay.has(f.device) || f.date < firstDay.get(f.device))) firstDay.set(f.device, f.date);
-    }
-    const late = m.footfallGroups()
-      .filter((g) => firstDay.has(g.device) && firstDay.get(g.device) > d.start_date)
-      .map((g) => ({ date: firstDay.get(g.device), location: g.location }));
-    const dates = [...new Set(late.map((x) => x.date))];
-    const when = dates.length === 1 ? longDate(dates[0])
-      : late.sort((a, b) => a.date.localeCompare(b.date)).map((x) => `${longDate(x.date)} at ${x.location}`)
-          .join(", ").replace(/, ([^,]*)$/, " and $1");
-    if (late.length) {
-      trackingNote = `<p class="note">Footfall tracking became live on ${esc(when)}, so this report only includes footfall tracking since then.</p>`;
-    }
-  }
+  // A JamBox installed after the campaign started: say when footfall tracking went live.
+  const liveNote = footfall ? m.footfallLiveNote() : "";
+  const trackingNote = liveNote ? `<p class="note">${esc(liveNote)}</p>` : "";
 
   // Averages and the hourly pattern use complete days only (today is still counting).
   const completeEnd = partial ? addDays(d.through, -1) : d.through;
@@ -235,8 +219,12 @@ function render() {
       <div class="card"><h2>Plays ${per}</h2><p class="sub">${playsSub}</p><div class="chart" id="ch-plays"></div>${key}</div>
       ${footfall ? `<div class="card"><h2>Potential impressions ${per}</h2><p class="sub">${impsSub}</p><div class="chart" id="ch-imps"></div>${key}</div>` : ""}
     </div>`;
-  const hourlyCard = footfall && completeDays.length ? `<div class="card"><h2>When people are seeing your ads</h2>
-      <p class="sub">Average potential impressions per hour of the day, over ${completeDays.length} full day${completeDays.length === 1 ? "" : "s"}</p>
+  // The hourly pattern covers complete days since footfall tracking went live.
+  const hourModel = footfall && completeDays.length ? buildModel({ campaign, screens: d.screens, start: d.start_date, end: completeEnd,
+    plays: [], footfall: d.footfall.filter((f) => f.date <= completeEnd) }) : null;
+  const hourDays = hourModel ? hourModel.footfallDays() : 0;
+  const hourlyCard = hourDays ? `<div class="card"><h2>When people are seeing your ads</h2>
+      <p class="sub">Average potential impressions per hour of the day, over ${hourDays} full day${hourDays === 1 ? "" : "s"}</p>
       <div class="chart" id="ch-hours"></div></div>` : "";
 
   const byScreen = m.byScreen();
@@ -276,9 +264,7 @@ function render() {
     if (footfall) draw("ch-imps", bars.map((b) => b.impressions), `Potential impressions ${per}`);
     const hoursEl = $("ch-hours");
     if (hoursEl) {
-      const cm = buildModel({ campaign, screens: d.screens, start: d.start_date, end: completeEnd, plays: [],
-        footfall: d.footfall.filter((f) => f.date <= completeEnd) });
-      const hourly = cm.hourlyProfile();
+      const hourly = hourModel.hourlyProfile();
       const width = Math.max(260, Math.round(hoursEl.clientWidth));
       hoursEl.innerHTML = columnChart(hourly.map((h) => String(h.hour).padStart(2, "0")), hourly.map((h) => h.avg),
         { width, height: width < 420 ? 220 : 250, labelEvery: width < 520 ? 4 : 2, axisFont: width < 420 ? 11 : 12,
