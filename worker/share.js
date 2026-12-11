@@ -24,7 +24,8 @@
 import { json, requireAccess } from "./utils.js";
 import { ensureSchema, fetchCampaignData, todayLondon, addDays, campaignFromRow, screenFromRow } from "./billboard.js";
 import { agreedPercent } from "../public/billboard/model.js";
-import { findDashboard, dashboardApi, slugTakenByDashboard } from "./client-dash.js";
+import { findDashboard, dashboardApi, slugTakenByDashboard, DASH_CLIENTS, socialFigures, socialBrand, logoResponse } from "./client-dash.js";
+import { readRange } from "./meta-ads.js";
 
 const REFRESH_EVERY_MIN = 55;      // "hourly", allowing for the 15-minute cron
 const RETRY_AFTER_ERROR_MIN = 25;
@@ -347,7 +348,11 @@ export async function handleClient(request, env, pathname) {
   if (request.method === "GET" && (match = pathname.match(new RegExp(`^/client/(${SLUG})(/?)$`)))) {
     if (match[2]) return new Response(null, { status: 301, headers: { Location: `${base}/${match[1]}` } });   // its files are relative
     const dash = await findDashboard(env, match[1]).catch(() => null);
-    return withHeaders(await env.ASSETS.fetch(new Request(new URL(dash ? "/client/dash.html" : "/client/", url), { method: "GET" })),
+    // A Billboard link with a Paid Socials client: ?view=social is that client's ad results, same password.
+    const social = !dash && url.searchParams.get("view") === "social" && await env.DB.prepare(
+      "SELECT social_client FROM billboard_campaigns WHERE share_token=? AND share_enabled=1").bind(match[1]).first()
+      .then((r) => r && DASH_CLIENTS[r.social_client]).catch(() => null);
+    return withHeaders(await env.ASSETS.fetch(new Request(new URL(dash || social ? "/client/dash.html" : "/client/", url), { method: "GET" })),
       { ...PRIVATE_HEADERS, "Cache-Control": "no-cache" });
   }
   return new Response("Not found", { status: 404, headers: PRIVATE_HEADERS });
@@ -385,6 +390,23 @@ async function clientApi(request, env, token, action, base) {
   if (m !== "GET") throw new HttpError("Not found", 404);
   if (!row.demo_mode && !(await hasSession(env, request, row))) return clientJson({ needs_password: true }, 401);
 
+  // The "Paid social" tab (public/client/dash.html with ?view=social): the linked client's ad results.
+  const social = DASH_CLIENTS[row.social_client] ? row.social_client : null;
+  const url = new URL(request.url);
+  if (url.searchParams.get("view") === "social") {
+    if (!social) throw new HttpError("Not found", 404);
+    const brand = await socialBrand(env, social);
+    if (action === "/photo") return logoResponse(brand.logo);
+    // Opens on the whole campaign (start to today, or to the end once it's over).
+    const from = url.searchParams.get("from") || row.start_date;
+    const to = url.searchParams.get("to") || (row.end_date < todayLondon() ? row.end_date : null);
+    const range = readRange(from, to);
+    if (!range) throw new HttpError("The From date is after the To date.", 400);
+    const { logo, ...pub } = brand;
+    return clientJson({ ...pub, campaign: { client_name: row.client_name, start_date: row.start_date, end_date: row.end_date },
+      ...(await socialFigures(env, social, range)) });
+  }
+
   if (action === "/photo") {
     const p = await env.DB.prepare("SELECT data_url FROM billboard_photos WHERE campaign_id=?").bind(row.id).first();
     const mm = p && p.data_url.match(/^data:(image\/(?:jpeg|png));base64,(.*)$/);
@@ -401,7 +423,7 @@ async function clientApi(request, env, token, action, base) {
   const data = snap && status !== "upcoming" ? JSON.parse(snap.data) : null;   // nothing to show before the start
   return clientJson({
     client_name: row.client_name, start_date: row.start_date, end_date: row.end_date, today,
-    status, has_photo: hasPhoto, open: !!row.demo_mode,
+    status, has_photo: hasPhoto, open: !!row.demo_mode, social: !!social,
     photo_focus: photo ? [photo.focus_x ?? 50, photo.focus_y ?? 50] : null,
     photo_v: photo ? Date.parse(photo.updated_at) || 0 : null,   // in the photo URL, so a replaced photo isn't served from cache   // open link: the page hides "Sign out"
     // Before the first refresh (or before the start date) there are no numbers yet.

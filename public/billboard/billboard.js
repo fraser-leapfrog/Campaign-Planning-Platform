@@ -75,6 +75,8 @@ async function init() {
   $("bb-reports").innerHTML = `<div class="bb-empty">Loading…</div>`;
   try {
     [state.status, state.screens, state.campaigns] = await Promise.all([api("/status"), api("/screens"), api("/campaigns")]);
+    // Paid Socials clients that can be added to a client link as a second tab (worker/client-dash.js).
+    state.socialClients = await fetch("/api/client-dash/list").then((r) => (r.ok ? r.json() : [])).catch(() => []);
   } catch (e) {
     $("bb-reports").innerHTML = `<div class="bb-banner">Couldn't load Billboard Reporting: ${esc(e.message)}</div>`;
     return;
@@ -121,11 +123,11 @@ const savedCampaign = () => state.campaigns.find((c) => c.id === state.form.id);
 
 function blankForm() {
   return { id: null, client_name: "", start_date: today(), end_date: addDays(today(), 27), screen_ids: [], artworks: [],
-    artwork_keywords: "", share_of_voice: "1/6", include_footfall: true, include_extra_pages: true, split_by_screen: false, show_agreed: true, show_agreed_line: true, notes: "",
+    artwork_keywords: "", share_of_voice: "1/6", include_footfall: true, include_extra_pages: true, split_by_screen: false, show_agreed: true, show_agreed_line: true, notes: "", social_client: "",
     has_photo: false };
 }
 
-const FIELDS = ["client_name", "start_date", "end_date", "screen_ids", "artworks", "artwork_keywords", "share_of_voice", "include_footfall",
+const FIELDS = ["client_name", "start_date", "end_date", "screen_ids", "artworks", "artwork_keywords", "share_of_voice", "include_footfall", "social_client",
   "include_extra_pages", "split_by_screen", "show_agreed", "show_agreed_line", "notes"];
 function isDirty() {
   const saved = savedCampaign();
@@ -285,6 +287,14 @@ function editorHtml() {
         <input type="text" id="bb-keywords" data-f="artwork_keywords" value="${esc(f.artwork_keywords || "")}" placeholder="e.g. Cariad" autocomplete="off" />
         <span class="field-hint">Comma-separated, 3+ letters each. Any artwork with one of these in its file name counts, including artwork uploaded later. Handy when you set the report up before launch.</span>
       </div>
+      ${(state.socialClients || []).length ? `<div class="field">
+        <label class="field-label" for="bb-social">Paid social (optional)</label>
+        <select id="bb-social" data-f="social_client">
+          <option value="">None</option>
+          ${state.socialClients.map((x) => `<option value="${esc(x.client)}" ${f.social_client === x.client ? "selected" : ""}>${esc(x.name)}</option>`).join("")}
+        </select>
+        <span class="field-hint">Adds a “Paid social” tab to this report's client link, showing that client's Facebook and Instagram ad results. Same address and password.</span>
+      </div>` : ""}
       <div class="field">
         <span class="field-label">Photo (optional)</span>
         <div id="bb-photo"></div>

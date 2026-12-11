@@ -4,8 +4,16 @@ import { columnChart } from "./charts.js";
 
 const TZ = "Europe/London";
 const slug = location.pathname.replace(/\/+$/, "").split("/").pop();
+// ?view=social: the "Paid social" tab of a Billboard client link (same address and password, worker/share.js).
+const SOCIAL_TAB = new URLSearchParams(location.search).get("view") === "social";
 const api = `api/${encodeURIComponent(slug)}`;
+const apiUrl = (path = "", params = {}) => {
+  const q = new URLSearchParams(params);
+  if (SOCIAL_TAB) q.set("view", "social");
+  return `${api}${path}${q.toString() ? "?" + q : ""}`;
+};
 const RANGES = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["month", "This month"], ["lastmonth", "Last month"]];
+if (SOCIAL_TAB) RANGES.unshift(["campaign", "Whole campaign"]);
 
 const $ = (id) => document.getElementById(id);
 const gbp = (n) => "£" + Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -38,10 +46,12 @@ function rangeFor(key) {
     const lastPrev = addDays(today.slice(0, 8) + "01", -1);
     return { from: lastPrev.slice(0, 8) + "01", to: lastPrev };
   }
+  if (key === "campaign") return { from: null, to: null };   // the server picks the campaign's dates
   return { from: addDays(today, -((Number(key) || 30) - 1)), to: today };
 }
 
-const state = { range: "30", ...rangeFor("30"), metric: "spend", data: null, brand: null, seq: 0, loading: false, error: null };
+const START = SOCIAL_TAB ? "campaign" : "30";
+const state = { range: START, ...rangeFor(START), metric: "spend", data: null, brand: null, seq: 0, loading: false, error: null };
 
 // ----------------------------------------------------------------------------- brand
 function applyBrand(b) {
@@ -55,17 +65,24 @@ function applyBrand(b) {
   document.title = `${b.client_name} · Ad results`;
   $("brand").replaceChildren(b.has_logo ? logo(b) : el("span", { class: "name" }, b.client_name));
 }
-const logo = (b) => (b.has_logo ? el("img", { src: `${api}/photo?v=${b.logo_v || 0}`, alt: b.client_name }) : null);
+const logo = (b) => (b.has_logo ? el("img", { src: apiUrl("/photo", { v: b.logo_v || 0 }), alt: b.client_name }) : null);
 
 // ----------------------------------------------------------------------------- load
 async function load() {
   const seq = ++state.seq;
   state.loading = true; renderControls();
   try {
-    const res = await fetch(`${api}?${new URLSearchParams({ from: state.from, to: state.to })}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const dates = state.from && state.to ? { from: state.from, to: state.to } : {};
+    const res = await fetch(apiUrl("", dates), { headers: { Accept: "application/json" }, cache: "no-store" });
     const d = await res.json().catch(() => ({}));
     if (seq !== state.seq) return;
+    if (d.needs_password && SOCIAL_TAB) return location.replace(slug);   // sign in on the Billboards page
     if (d.needs_password) { applyBrand(d); return showLogin(); }
+    // "Whole campaign": show the dates the server picked in the date boxes.
+    if (SOCIAL_TAB && d.range && state.range === "campaign") {
+      state.from = d.range.since; state.to = d.range.until;
+      if (controls) { controls.querySelector('[aria-label="From"]').value = state.from; controls.querySelector('[aria-label="To"]').value = state.to; }
+    }
     if (!res.ok) throw new Error(d.error || "Something went wrong. Please try again shortly.");
     applyBrand(d);
     state.data = d; state.error = null;
@@ -87,7 +104,7 @@ function showLogin(message) {
     e.preventDefault();
     btn.disabled = true; err.textContent = "";
     try {
-      const res = await fetch(`${api}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: input.value }) });
+      const res = await fetch(apiUrl("/login"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: input.value }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "That didn't work. Please try again.");
       $("app").replaceChildren(el("div", { class: "loading" }, "Loading…"));
@@ -113,7 +130,7 @@ function buildControls() {
   const to = el("input", { type: "date", value: state.to, max: londonDay(), "aria-label": "To" });
   controls = el("div", { class: "controls", role: "group", "aria-label": "Dates" },
     RANGES.map(([v, l]) => el("button", { type: "button", class: "chip", "data-v": v, "aria-pressed": String(v === state.range), onclick: () => {
-      state.range = v; Object.assign(state, rangeFor(v)); from.value = state.from; to.value = state.to; load();
+      state.range = v; Object.assign(state, rangeFor(v)); if (state.from) { from.value = state.from; to.value = state.to; } load();
     } }, l)),
     el("label", {}, "From", from), el("label", {}, "To", to));
   for (const [input, key] of [[from, "from"], [to, "to"]]) {
@@ -127,6 +144,7 @@ function render() {
   $("top-right").replaceChildren(el("button", { type: "button", class: "linklike", onclick: signOut }, "Sign out"));
   if (!controls) buildControls();
   const parts = [
+    SOCIAL_TAB ? tabs() : null,
     el("h1", {}, `${state.brand.client_name}`),
     el("p", { class: "sub" }, d ? `Facebook and Instagram ad results, ${longDay(d.range.since)} to ${longDay(d.range.until)}` : ""),
     controls,
@@ -136,7 +154,7 @@ function render() {
     if (d.bookings) parts.push(...bookingsSection(d.bookings, d.range));
     parts.push(...adsSection(d.meta, !!d.bookings));
   }
-  $("app").replaceChildren(...parts);
+  $("app").replaceChildren(...parts.filter(Boolean));
   renderControls();
   if (d) {
     $("foot").hidden = false;
@@ -241,8 +259,16 @@ function chart(m) {
     wrap);
 }
 
+// Billboards | Paid social, on a Billboard client link that has both.
+function tabs() {
+  return el("nav", { class: "views", "aria-label": "Results" },
+    el("a", { href: slug }, "Billboards"),
+    el("a", { href: `${slug}?view=social`, "aria-current": "page" }, "Paid social"));
+}
+
 async function signOut() {
-  await fetch(`${api}/logout`, { method: "POST" }).catch(() => {});
+  await fetch(apiUrl("/logout"), { method: "POST" }).catch(() => {});
+  if (SOCIAL_TAB) return location.replace(slug);
   state.data = null; controls = null;
   showLogin();
 }

@@ -115,7 +115,10 @@ function render() {
     : `<div class="progress"><div class="bar"><i style="width:${(100 * dayNo / totalDays).toFixed(1)}%"></i></div>
         <div class="lbl"><span>${d.status === "complete" ? "Campaign complete" : `Day ${dayNo} of ${totalDays}`}</span>
         <span>${d.status === "complete" ? `${totalDays} days` : `${totalDays - dayNo} to go`}</span></div></div>`;
-  const hero = `<section class="hero">
+  // Billboards | Paid social, when the report has a Paid Socials client (?view=social is public/client/dash.html).
+  const views = d.social ? `<nav class="views" aria-label="Results"><a href="${esc(token)}" aria-current="page">Billboards</a>
+      <a href="${esc(token)}?view=social">Paid social</a></nav>` : "";
+  const hero = `${views}<section class="hero">
       <p class="eyebrow">${d.status === "complete" ? "Final campaign results" : "Live campaign results"}</p>
       <h1>${esc(d.client_name)}</h1>
       <p class="dates">${esc(range)}</p>${progress}</section>`;

@@ -107,6 +107,7 @@ const ADDED_CAMPAIGN_COLUMNS = [
   ["board_key", "TEXT"],                                // Campaign Board link (lowest board row id)
   ["board_ids", "TEXT NOT NULL DEFAULT '[]'"],          // all board rows (a 1/6 booking is 3 rows)
   ["demo_mode", "INTEGER NOT NULL DEFAULT 0"],          // showcase link: modelled plays, live footfall, no password (set in D1 by hand)
+  ["social_client", "TEXT"],                            // Paid Socials client (worker/client-dash.js): a "Paid social" tab on the client link
 ];
 
 // Campaign Board bookings become report to-dos as soon as they're on the board (so the live client dashboard
@@ -668,7 +669,7 @@ function campaignFromRow(row) {
     show_agreed_line: r.show_agreed_line === undefined ? true : !!r.show_agreed_line,
     show_agreed: r.show_agreed === undefined ? true : !!r.show_agreed,
     split_by_screen: !!r.split_by_screen, demo_mode: !!r.demo_mode,
-    report_status: r.report_status || "to_do", board_ids: JSON.parse(r.board_ids || "[]"), from_board: !!r.board_key,
+    report_status: r.report_status || "to_do", social_client: r.social_client || "", board_ids: JSON.parse(r.board_ids || "[]"), from_board: !!r.board_key,
   };
 }
 
@@ -682,6 +683,7 @@ function validateCampaign(c) {
     throw new ApiError("Tick at least one artwork, or add a name keyword (3+ letters) so new artwork is counted automatically", 400);
   }
   if (!["1/6", "1/18", ""].includes(c.share_of_voice)) throw new ApiError("Unknown package", 400);
+  if (c.social_client && !/^[a-z0-9-]{1,40}$/.test(c.social_client)) throw new ApiError("Unknown paid social client", 400);
 }
 
 const SCREEN_FIELDS = ["name", "location", "navori_player_id", "datajam_project", "datajam_device",
@@ -964,12 +966,12 @@ async function route(request, env, path, email) {
     const r = await env.DB.prepare(
       `INSERT INTO billboard_campaigns (client_name, start_date, end_date, screen_ids, artworks, share_of_voice,
          include_footfall, include_extra_pages, show_agreed_line, show_agreed, split_by_screen, artwork_keywords, notes,
-         created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).bind(
+         social_client, created_by, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).bind(
       c.client_name.trim(), c.start_date, c.end_date, JSON.stringify(c.screen_ids.map(Number)),
       JSON.stringify([...new Set(c.artworks)]), c.share_of_voice, c.include_footfall ? 1 : 0,
       c.include_extra_pages ? 1 : 0, c.show_agreed_line === false ? 0 : 1, c.show_agreed === false ? 0 : 1,
-      c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), email, now, now).first();
+      c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), c.social_client || null, email, now, now).first();
     return json(campaignFromRow(r), 201);
   }
   if ((match = path.match(/^\/campaigns\/(\d+)$/))) {
@@ -979,12 +981,12 @@ async function route(request, env, path, email) {
       validateCampaign(c);
       const r = await env.DB.prepare(
         `UPDATE billboard_campaigns SET client_name=?, start_date=?, end_date=?, screen_ids=?, artworks=?,
-           share_of_voice=?, include_footfall=?, include_extra_pages=?, show_agreed_line=?, show_agreed=?, split_by_screen=?, artwork_keywords=?, notes=?, updated_at=?
+           share_of_voice=?, include_footfall=?, include_extra_pages=?, show_agreed_line=?, show_agreed=?, split_by_screen=?, artwork_keywords=?, notes=?, social_client=?, updated_at=?
            WHERE id=? RETURNING *`).bind(
         c.client_name.trim(), c.start_date, c.end_date, JSON.stringify(c.screen_ids.map(Number)),
         JSON.stringify([...new Set(c.artworks)]), c.share_of_voice, c.include_footfall ? 1 : 0,
         c.include_extra_pages ? 1 : 0, c.show_agreed_line === false ? 0 : 1, c.show_agreed === false ? 0 : 1,
-        c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), new Date().toISOString(), id).first();
+        c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), c.social_client || null, new Date().toISOString(), id).first();
       if (!r) throw new ApiError("Campaign not found", 404);
       return json(campaignFromRow(r));
     }

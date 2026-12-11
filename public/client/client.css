@@ -148,3 +148,8 @@ td .small { display: block; font-size: 12.5px; color: var(--muted); }
   .logo { height: 28px; }
   .hero-photo { aspect-ratio: 16 / 9; }
 }
+
+/* Billboards | Paid social, when the report also has paid social (the other tab is public/client/dash.html) */
+.views { display: inline-flex; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 16px; }
+.views a { padding: 7px 16px; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; }
+.views a[aria-current="page"] { background: var(--purple); color: #fff; }

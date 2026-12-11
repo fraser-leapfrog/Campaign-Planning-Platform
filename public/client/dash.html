@@ -38,6 +38,9 @@ h2 { font-size: 17px; margin: 32px 0 6px; font-weight: 700; }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .controls label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
 .controls input { font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; color: var(--text); }
+.views { display: inline-flex; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-top: 22px; }
+.views a { padding: 7px 16px; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 13.5px; }
+.views a[aria-current="page"] { background: var(--accent); color: var(--on-accent); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .kpi { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
 .kpi .v { font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }

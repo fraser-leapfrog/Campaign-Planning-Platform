@@ -73,6 +73,10 @@ export async function handleClientDashAdmin(request, env, pathname) {
   const m = pathname.match(/^\/api\/client-dash\/([a-z0-9-]{1,40})$/);
   if (!m) return null;
   if (!(requireAccess(request) || env.DEV_LOCAL_EMAIL)) return json({ error: "unauthorised" }, 401);
+  // The Paid Socials clients a Billboard report can show as a second tab on its client link.
+  if (m[1] === "list" && request.method === "GET") {
+    return noStore(json(Object.entries(DASH_CLIENTS).map(([client, c]) => ({ client, name: c.name }))));
+  }
   const client = m[1];
   if (!DASH_CLIENTS[client]) return json({ error: "not found" }, 404);
   try {
@@ -208,11 +212,37 @@ export async function dashboardApi(request, env, row, action, base) {
   const url = new URL(request.url);
   const range = readRange(url.searchParams.get("from"), url.searchParams.get("to"));
   if (!range) throw new HttpError("The From date is after the To date.", 400);
+  return clientJson({ ...brand, ...(await socialFigures(env, row.client, range)) });
+}
+
+// Ad figures (and Cariad's bookings) for a date range: this page's, and the "Paid social" tab on a Billboard
+// client link (worker/share.js) that has this client set.
+export async function socialFigures(env, clientKey, range) {
+  const client = DASH_CLIENTS[clientKey];
   const [meta, bookings] = await Promise.all([
-    cached(env, `meta|${row.client}|${range.since}|${range.until}`, () => metaFor(env, row.client, range)),
+    cached(env, `meta|${clientKey}|${range.since}|${range.until}`, () => metaFor(env, clientKey, range)),
     client.bookings ? cached(env, `cariad|${range.since}|${range.until}`, () => cariadFor(env, range)) : null,
   ]);
-  return clientJson({ ...brand, range, meta, bookings, fetched_at: meta.fetched_at || new Date().toISOString() });
+  return { range, meta, bookings, fetched_at: meta.fetched_at || new Date().toISOString() };
+}
+
+// The same client's logo and colour, as set on its Paid Socials dashboard (used on a Billboard link's tab).
+export async function socialBrand(env, clientKey) {
+  await ensureDashSchema(env);
+  const row = await env.DB.prepare("SELECT colour, logo, logo_updated_at FROM client_dashboards WHERE client=?").bind(clientKey).first();
+  return {
+    client_name: DASH_CLIENTS[clientKey].name, colour: (row && row.colour) || DEFAULT_COLOUR,
+    has_logo: !!(row && row.logo), logo_v: row && row.logo_updated_at ? Date.parse(row.logo_updated_at) || 0 : 0,
+    logo: (row && row.logo) || null,
+  };
+}
+
+export function logoResponse(logo) {
+  const mm = logo && logo.match(LOGO);
+  if (!mm) throw new HttpError("No logo", 404);
+  return new Response(Uint8Array.from(atob(mm[2]), (c) => c.charCodeAt(0)), {
+    headers: { "content-type": `image/${mm[1]}`, "Cache-Control": "public, max-age=86400", "X-Robots-Tag": "noindex",
+      "X-Content-Type-Options": "nosniff" } });
 }
 
 // A few minutes' cache per client and date range, so a busy page doesn't keep asking Meta. Errors aren't cached.
