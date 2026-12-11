@@ -787,6 +787,7 @@ async function syncFromBoard(env) {
 
   const now = new Date().toISOString();
   const stmts = [];
+  const fresh = [];   // bookings with no report yet
   for (const g of groups.values()) {
     g.ids.sort();
     const key = g.ids[0];
@@ -812,17 +813,36 @@ async function syncFromBoard(env) {
       continue;
     }
     if (g.hold || keys.has(key)) continue;
-    // A report someone already started by hand for the same client and dates: link it, don't duplicate.
-    const match = existing.find((c) => !c.board_key && similarName(c.client_name, g.name)
-      && c.start_date <= g.end && c.end_date >= g.start);
-    if (match) {
-      match.board_key = key;
-      match.ids = g.ids;
-      stmts.push(env.DB.prepare(
-        "UPDATE billboard_campaigns SET board_key = ?, board_ids = ? WHERE id = ? AND board_key IS NULL")
-        .bind(key, JSON.stringify(g.ids), match.id));
-      continue;
+    fresh.push(g);
+  }
+
+  // A report someone already made by hand for the same client and much the same dates: link it, don't duplicate.
+  // Best matches first (dates overlap / dates covered, 1 = identical), each report and booking used once, and
+  // only when the dates mostly agree, so a "November" report isn't mistaken for a year-long booking.
+  const span = (a, b) => daysBetween(a, b) + 1;
+  const pairs = [];
+  for (const g of fresh) {
+    for (const c of existing) {
+      if (c.board_key || !similarName(c.client_name, g.name) || c.start_date > g.end || c.end_date < g.start) continue;
+      const lo = c.start_date > g.start ? c.start_date : g.start, hi = c.end_date < g.end ? c.end_date : g.end;
+      const all0 = c.start_date < g.start ? c.start_date : g.start, all1 = c.end_date > g.end ? c.end_date : g.end;
+      pairs.push({ g, c, score: span(lo, hi) / span(all0, all1) });
     }
+  }
+  pairs.sort((a, b) => b.score - a.score);
+  for (const { g, c, score } of pairs) {
+    if (score < 0.5 || g.matched || c.board_key) continue;
+    g.matched = true;
+    c.board_key = g.ids[0];
+    c.ids = g.ids;
+    stmts.push(env.DB.prepare(
+      "UPDATE billboard_campaigns SET board_key = ?, board_ids = ? WHERE id = ? AND board_key IS NULL")
+      .bind(g.ids[0], JSON.stringify(g.ids), c.id));
+  }
+
+  for (const g of fresh) {
+    if (g.matched) continue;
+    const key = g.ids[0];
     stmts.push(env.DB.prepare(
       `INSERT OR IGNORE INTO billboard_campaigns (client_name, start_date, end_date, screen_ids, artworks, share_of_voice,
          include_footfall, include_extra_pages, show_agreed_line, notes, report_status, board_key, board_ids,
