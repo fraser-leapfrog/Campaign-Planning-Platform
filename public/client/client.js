@@ -135,11 +135,80 @@ function render() {
     return;
   }
 
-  const campaign = { client_name: d.client_name, start_date: d.start_date, end_date: d.end_date, include_footfall: d.include_footfall };
-  const m = buildModel({ campaign, screens: d.screens, start: d.start_date, end: d.through, plays: d.plays, footfall: d.footfall });
+  // Date range: the whole campaign by default; the viewer can pick a shorter one (kept across the 10-minute
+  // re-reads). Everything below the range bar is worked out from the stored daily numbers for that range.
+  const sel = resolveRange(d);
+  $("app").innerHTML = `${hero}${photo}${rangeBar(d, sel)}<div id="range-body"></div>`;
+  wireRangeBar(d);
+  renderBody(d, sel);
+}
+
+// ------------------------------------------------------------------ date range
+let rangeChoice = null;   // null = whole campaign, { last: 7 } = the last 7 days, { from, to } = picked dates
+
+function resolveRange(d) {
+  const first = d.start_date, last = d.through;
+  const clamp = (x) => (x < first ? first : x > last ? last : x);
+  if (rangeChoice && rangeChoice.last) return { from: clamp(addDays(last, -(rangeChoice.last - 1))), to: last, kind: `last${rangeChoice.last}` };
+  if (rangeChoice && rangeChoice.from) {
+    const from = clamp(rangeChoice.from), to = clamp(rangeChoice.to);
+    if (from <= to && !(from === first && to === last)) return { from, to, kind: "custom" };
+  }
+  return { from: first, to: last, kind: "all" };
+}
+
+function rangeBar(d, sel) {
+  const soFar = daysBetween(d.start_date, d.through) + 1;
+  const chip = (kind, label) => `<button type="button" class="chip${sel.kind === kind ? " on" : ""}" data-range="${kind}"
+      aria-pressed="${sel.kind === kind}">${label}</button>`;
+  return `<div class="range" role="group" aria-label="Date range">
+      <div class="chips">${chip("all", "Whole campaign")}${soFar > 7 ? chip("last7", "Last 7 days") : ""}${soFar > 30 ? chip("last30", "Last 30 days") : ""}</div>
+      <div class="dates">
+        <label>From <input type="date" id="r-from" aria-label="From" value="${esc(sel.from)}" min="${esc(d.start_date)}" max="${esc(d.through)}"></label>
+        <label>To <input type="date" id="r-to" aria-label="To" value="${esc(sel.to)}" min="${esc(d.start_date)}" max="${esc(d.through)}"></label>
+      </div></div>`;
+}
+
+function wireRangeBar(d) {
+  const apply = () => {
+    const sel = resolveRange(d);
+    for (const b of document.querySelectorAll(".range .chip")) {
+      b.classList.toggle("on", b.dataset.range === sel.kind);
+      b.setAttribute("aria-pressed", String(b.dataset.range === sel.kind));
+    }
+    $("r-from").value = sel.from; $("r-to").value = sel.to;
+    renderBody(d, sel);
+  };
+  for (const b of document.querySelectorAll(".range .chip")) {
+    b.addEventListener("click", () => {
+      const k = b.dataset.range;
+      rangeChoice = k === "all" ? null : { last: Number(k.slice(4)) };
+      apply();
+    });
+  }
+  const onDate = (changed) => {
+    let from = $("r-from").value, to = $("r-to").value;
+    if (!from || !to) return;                       // half-typed date: wait
+    if (from > to) { if (changed === "from") to = from; else from = to; }   // keep the range the right way round
+    rangeChoice = { from, to };
+    apply();
+  };
+  $("r-from").addEventListener("change", () => onDate("from"));
+  $("r-to").addEventListener("change", () => onDate("to"));
+}
+
+// ------------------------------------------------------------------ the numbers for one range
+function renderBody(d, sel) {
+  const whole = sel.kind === "all";
+  const { from, to } = sel;
+  // The model starts at `from`, so the footfall go-live note only shows when tracking began inside the range.
+  const campaign = { client_name: d.client_name, start_date: from, end_date: d.end_date, include_footfall: d.include_footfall };
+  const plays = d.plays.filter((p) => p.date >= from && p.date <= to);
+  const foot = d.footfall.filter((f) => f.date >= from && f.date <= to);
+  const m = buildModel({ campaign, screens: d.screens, start: from, end: to, plays, footfall: foot });
   const t = m.totals();
   const days = m.byDay();
-  const partial = d.partial_date && days.length && days[days.length - 1].date === d.partial_date;
+  const partial = d.partial_date && to === d.partial_date;
   const today = partial ? days[days.length - 1] : null;
   const footfall = d.include_footfall && t.impressions !== null;
 
@@ -148,7 +217,7 @@ function render() {
   const trackingNote = liveNote ? `<p class="note">${esc(liveNote)}</p>` : "";
 
   // Averages and the hourly pattern use complete days only (today is still counting).
-  const completeEnd = partial ? addDays(d.through, -1) : d.through;
+  const completeEnd = partial ? addDays(to, -1) : to;
   const completeDays = days.filter((x) => x.date <= completeEnd);
   const avgPlays = completeDays.length ? completeDays.reduce((a, x) => a + x.plays, 0) / completeDays.length : null;
   const avgAirtime = completeDays.length ? completeDays.reduce((a, x) => a + x.airtime_s, 0) / completeDays.length : null;
@@ -156,7 +225,7 @@ function render() {
 
   const tiles = [`<div class="tile feature"><div class="v">${fmtInt(t.plays)}</div><div class="l">Plays</div>
       ${avgPlays !== null ? `<div class="s">${fmtInt(avgPlays)} a day on average</div>` : ""}
-      ${d.agreed_pct ? `<span class="badge">+${d.agreed_pct}% above agreed</span>` : ""}</div>`,
+      ${whole && d.agreed_pct ? `<span class="badge">+${d.agreed_pct}% above agreed</span>` : ""}</div>`,
     `<div class="tile"><div class="v">${fmtHM(t.airtime_s)}</div><div class="l">Time on screen</div>
       ${avgAirtime !== null ? `<div class="s">${fmtHM(avgAirtime)} a day on average</div>` : ""}</div>`];
   if (footfall) {
@@ -169,11 +238,12 @@ function render() {
   }
 
   // Charts are drawn at the card's real width so the labels stay readable on phones.
-  const grain = chartGrain(d.start_date, d.end_date, d.through);
+  // Whole campaign: bar size from the campaign's length. A picked range: from the range's own length.
+  const grain = whole ? chartGrain(d.start_date, d.end_date, d.through) : chartGrain(from, to, to);
   const bars = grain === "day"
     ? days.map((x, i) => ({ label: niceDate(x.date, { year: false }), plays: x.plays, impressions: x.impressions || 0,
         part: partial && i === days.length - 1 }))
-    : groupDays(days, grain, d.start_date, completeEnd);
+    : groupDays(days, grain, from, completeEnd);
   const per = grain === "day" ? "per day" : grain === "week" ? "per week" : "per month";
   const playsSub = grain === "day" ? "Every time your advert played"
     : grain === "week" ? "Every time your advert played, week by week" : "Every time your advert played, month by month";
@@ -186,8 +256,8 @@ function render() {
       ${footfall ? `<div class="card"><h2>Potential impressions ${per}</h2><p class="sub">${impsSub}</p><div class="chart" id="ch-imps"></div>${key}</div>` : ""}
     </div>`;
   // The hourly pattern covers complete days since footfall tracking went live.
-  const hourModel = footfall && completeDays.length ? buildModel({ campaign, screens: d.screens, start: d.start_date, end: completeEnd,
-    plays: [], footfall: d.footfall.filter((f) => f.date <= completeEnd) }) : null;
+  const hourModel = footfall && completeDays.length ? buildModel({ campaign, screens: d.screens, start: from, end: completeEnd,
+    plays: [], footfall: foot.filter((f) => f.date <= completeEnd) }) : null;
   const hourDays = hourModel ? hourModel.footfallDays() : 0;
   const hourlyCard = hourDays ? `<div class="card"><h2>When people are seeing your ads</h2>
       <p class="sub">Average potential impressions per hour of the day, over ${hourDays} full day${hourDays === 1 ? "" : "s"}</p>
@@ -212,7 +282,7 @@ function render() {
       ${artRows.map((r) => `<tr><td class="name">${esc(r.artwork)}</td><td class="n">${fmtInt(r.plays)}</td><td class="n">${fmtHM(r.airtime_s)}</td></tr>`).join("")}
       </tbody></table></div></div>` : "";
 
-  $("app").innerHTML = `${hero}${photo}<div class="tiles">${tiles.join("")}</div>${trackingNote}${dailyCards}${hourlyCard}${screenTable}${artTable}`;
+  $("range-body").innerHTML = `<div class="tiles">${tiles.join("")}</div>${trackingNote}${dailyCards}${hourlyCard}${screenTable}${artTable}`;
 
   drawCharts = () => {
     const labels = bars.map((b) => b.label);

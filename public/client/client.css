@@ -81,6 +81,26 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 300 16px/1.5 
 .card h2 { margin: 0 0 2px; font-size: 15px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--plum); }
 .card .sub { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
 .chart { width: 100%; min-height: 220px; color: var(--muted); }
+/* ---- date range bar */
+.range { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 18px; }
+.range .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: inherit; font-size: 14px; font-weight: 500; border: 1px solid var(--line); background: #fff; color: var(--plum);
+  border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+.chip:hover { border-color: color-mix(in srgb, var(--purple) 40%, var(--line)); }
+.chip.on { background: var(--purple); border-color: var(--purple); color: #fff; }
+.range .dates { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.range label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); font-weight: 400; }
+.range input[type="date"] { font: inherit; font-size: 14px; font-weight: 400; color: var(--text); border: 1px solid var(--line);
+  border-radius: 10px; padding: 6px 10px; background: #fff; min-width: 0; }
+.range input[type="date"]:focus, .chip:focus-visible { outline: 2px solid color-mix(in srgb, var(--purple) 45%, transparent); outline-offset: 1px; }
+@media (max-width: 520px) {
+  .range .dates { width: 100%; }
+  .range .dates { display: grid; grid-template-columns: auto 1fr; }
+  .range label { display: contents; }   /* "From" / "To" in one column, so both boxes line up */
+  .range input[type="date"] { flex: 1; }
+}
+
 /* e.g. "Footfall tracking became live on …" */
 .note { margin: -4px 0 18px; padding: 12px 16px; border-radius: 12px; background: var(--lavender); color: var(--plum);
   font-size: 14.5px; font-weight: 400; line-height: 1.45; }
