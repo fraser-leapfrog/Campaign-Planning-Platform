@@ -109,8 +109,9 @@ const ADDED_CAMPAIGN_COLUMNS = [
   ["demo_mode", "INTEGER NOT NULL DEFAULT 0"],          // showcase link: modelled plays, live footfall, no password (set in D1 by hand)
 ];
 
-// Finished Campaign Board campaigns become report to-dos, starting with those that ended on or
-// after this date (earlier ones were already reported by hand). Change it to widen the backlog.
+// Campaign Board bookings become report to-dos as soon as they're on the board (so the live client dashboard
+// can be set up before launch), starting with those that end on or after this date (earlier ones were already
+// reported by hand). Change it to widen the backlog.
 const BOARD_SYNC_FROM = "2026-11-01";
 
 // Board venue -> words that identify its screens (matched against screen location + name).
@@ -748,11 +749,12 @@ async function syncFromBoard(env) {
     `UPDATE campaigns SET status = 'Completed', updated_at = datetime('now')
      WHERE end_date IS NOT NULL AND end_date < ?1 AND status != 'Completed'`).bind(today).run();
 
+  // Every dated booking, from the moment it's created. Holds ("To Hold") wait until they're confirmed.
   const { results: rows } = await env.DB.prepare(
-    `SELECT id, name, loc, rotation, start_date, end_date FROM campaigns
-     WHERE deleted = 0 AND start_date IS NOT NULL AND end_date IS NOT NULL AND end_date < ?1 AND end_date >= ?2`)
-    .bind(today, BOARD_SYNC_FROM).all();
-  if (!rows.length) return;
+    `SELECT id, name, status, loc, rotation, start_date, end_date FROM campaigns
+     WHERE deleted = 0 AND start_date IS NOT NULL AND end_date IS NOT NULL AND end_date >= ?1`)
+    .bind(BOARD_SYNC_FROM).all();
+  const alive = new Set(rows.map((r) => r.id));
 
   // A 1/6 booking is stored as three identical board rows (one per slot): one report per booking.
   const groups = new Map();
@@ -761,43 +763,83 @@ async function syncFromBoard(env) {
     try { loc = JSON.parse(r.loc || "[]"); } catch (_) { /* bad JSON: no venues */ }
     loc = [...new Set(loc)].sort();
     const key = [normName(r.name), r.start_date, r.end_date, loc.join("|"), r.rotation || ""].join("#");
-    if (!groups.has(key)) groups.set(key, { name: String(r.name).trim(), start: r.start_date, end: r.end_date, loc, rotation: r.rotation, ids: [] });
-    groups.get(key).ids.push(r.id);
+    if (!groups.has(key)) groups.set(key, { name: String(r.name).trim(), start: r.start_date, end: r.end_date, loc, rotation: r.rotation, ids: [], hold: true });
+    const g = groups.get(key);
+    g.ids.push(r.id);
+    if (r.status !== "To Hold") g.hold = false;
   }
 
   const { results: existing } = await env.DB.prepare(
-    "SELECT id, client_name, start_date, end_date, board_key, board_ids FROM billboard_campaigns").all();
-  const linked = new Set(existing.flatMap((c) => JSON.parse(c.board_ids || "[]")));
+    `SELECT c.id, c.client_name, c.start_date, c.end_date, c.screen_ids, c.share_of_voice, c.board_key, c.board_ids,
+       c.created_by, c.created_at, c.updated_at, c.share_enabled, (p.campaign_id IS NOT NULL) AS has_photo
+     FROM billboard_campaigns c LEFT JOIN billboard_photos p ON p.campaign_id = c.id`).all();
+  for (const c of existing) {
+    c.ids = JSON.parse(c.board_ids || "[]");
+    // Made by this sync and never saved in The Pond: it keeps following the board.
+    c.untouched = c.created_by === "campaign-board" && c.updated_at === c.created_at;
+  }
+  const reportFor = (id) => existing.find((c) => c.ids.includes(id));
   const keys = new Set(existing.map((c) => c.board_key).filter(Boolean));
   const { results: dismissedRows } = await env.DB.prepare("SELECT board_id FROM billboard_board_dismissed").all();
   const dismissed = new Set(dismissedRows.map((r) => r.board_id));
   const { results: screens } = await env.DB.prepare("SELECT id, name, location, active FROM billboard_screens").all();
+  const sovOf = (g) => (["1/6", "1/18"].includes(g.rotation) ? g.rotation : "");
 
   const now = new Date().toISOString();
   const stmts = [];
   for (const g of groups.values()) {
     g.ids.sort();
     const key = g.ids[0];
-    if (keys.has(key) || g.ids.some((id) => linked.has(id) || dismissed.has(id))) continue;
+    if (g.ids.some((id) => dismissed.has(id))) continue;
+    const linked = g.ids.map(reportFor).find(Boolean);
+    if (linked) {
+      // Already has a report. Pick up slots added later, and copy board edits into reports nobody has saved yet.
+      const ids = [...new Set([...linked.ids, ...g.ids])].sort();
+      if (linked.untouched) {
+        const scr = JSON.stringify(screensForVenues(screens, g.loc));
+        if (linked.client_name !== g.name || linked.start_date !== g.start || linked.end_date !== g.end
+          || linked.screen_ids !== scr || linked.share_of_voice !== sovOf(g) || ids.length !== linked.ids.length) {
+          stmts.push(env.DB.prepare(
+            `UPDATE billboard_campaigns SET client_name = ?, start_date = ?, end_date = ?, screen_ids = ?, share_of_voice = ?,
+               board_ids = ?, notes = ? WHERE id = ? AND updated_at = created_at`).bind(
+            g.name, g.start, g.end, scr, sovOf(g), JSON.stringify(ids),
+            `Added from the Campaign Board (${g.loc.join(", ") || "no venues"}).`, linked.id));
+        }
+      } else if (ids.length !== linked.ids.length) {
+        stmts.push(env.DB.prepare("UPDATE billboard_campaigns SET board_ids = ? WHERE id = ?").bind(JSON.stringify(ids), linked.id));
+      }
+      linked.ids = ids;
+      continue;
+    }
+    if (g.hold || keys.has(key)) continue;
     // A report someone already started by hand for the same client and dates: link it, don't duplicate.
     const match = existing.find((c) => !c.board_key && similarName(c.client_name, g.name)
       && c.start_date <= g.end && c.end_date >= g.start);
     if (match) {
       match.board_key = key;
+      match.ids = g.ids;
       stmts.push(env.DB.prepare(
         "UPDATE billboard_campaigns SET board_key = ?, board_ids = ? WHERE id = ? AND board_key IS NULL")
         .bind(key, JSON.stringify(g.ids), match.id));
       continue;
     }
-    const sov = ["1/6", "1/18"].includes(g.rotation) ? g.rotation : "";
     stmts.push(env.DB.prepare(
       `INSERT OR IGNORE INTO billboard_campaigns (client_name, start_date, end_date, screen_ids, artworks, share_of_voice,
          include_footfall, include_extra_pages, show_agreed_line, notes, report_status, board_key, board_ids,
          created_by, created_at, updated_at)
        VALUES (?,?,?,?,'[]',?,1,1,1,?,'to_do',?,?,'campaign-board',?,?)`).bind(
-      g.name, g.start, g.end, JSON.stringify(screensForVenues(screens, g.loc)), sov,
-      `Added from the Campaign Board when it finished (${g.loc.join(", ") || "no venues"}).`,
+      g.name, g.start, g.end, JSON.stringify(screensForVenues(screens, g.loc)), sovOf(g),
+      `Added from the Campaign Board (${g.loc.join(", ") || "no venues"}).`,
       key, JSON.stringify(g.ids), now, now));
+  }
+
+  // Booking deleted from the board: drop its report too, but only if nobody has done anything with it
+  // (never saved, no client link, no photo).
+  for (const c of existing) {
+    if (c.untouched && c.ids.length && !c.share_enabled && !c.has_photo && c.ids.every((id) => !alive.has(id))) {
+      stmts.push(env.DB.prepare(
+        "DELETE FROM billboard_campaigns WHERE id = ? AND updated_at = created_at AND share_enabled = 0").bind(c.id));
+    }
   }
   if (stmts.length) await env.DB.batch(stmts);
 }

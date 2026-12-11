@@ -194,7 +194,7 @@ function listHtml() {
     <div class="bb-group-head"><span class="bb-live-dot" aria-hidden="true"></span>Live <span class="bb-count">${live.length}</span></div>
     ${live.map(item).join("") || `<div class="bb-empty">No live reports. Turn on a report's client link and it shows here until the campaign ends.</div>`}
     <div class="bb-group-head">To do <span class="bb-count">${todo.length}</span></div>
-    ${todo.map(item).join("") || `<div class="bb-empty">Nothing to do. Finished campaigns from the Campaign Board appear here.</div>`}
+    ${todo.map(item).join("") || `<div class="bb-empty">Nothing to do. New bookings on the Campaign Board appear here.</div>`}
     <div class="bb-group-head">Completed <span class="bb-count">${done.length}</span></div>
     ${done.map(item).join("") || `<div class="bb-empty">No completed reports yet.</div>`}`;
 }
@@ -233,7 +233,7 @@ function editorHtml() {
   const screens = state.screens.filter((s) => s.active || f.screen_ids.includes(s.id));
   return `
     <div class="chart-card-head"><h2>${f.id ? "Campaign" : "New campaign"}</h2>${f.id ? statusHtml() : ""}</div>
-    ${f.from_board ? `<p class="field-hint" style="margin:-4px 0 12px">Added from the Campaign Board when it finished. Check the screens and package, tick the artworks, save, then fetch the numbers.</p>` : ""}
+    ${f.from_board ? `<p class="field-hint" style="margin:-4px 0 12px">Added from the Campaign Board. Check the screens and package, tick the artworks and save, then turn on the client link for the live dashboard.</p>` : ""}
     <form id="bb-form" onsubmit="return false" style="display:flex; flex-direction:column; gap:16px">
       <div class="field">
         <label class="field-label" for="bb-client">Client name <span class="required-mark">*</span></label>

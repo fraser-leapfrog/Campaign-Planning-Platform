@@ -4,7 +4,7 @@
 // created once. Read/unread is per person (Cloudflare Access email) in `notification_reads`.
 //
 //   Campaign rules (cheap, database only; run on every GET /api/notifications and on the schedule)
-//     new-report      a finished Campaign Board campaign became a Billboard report to-do
+//     new-report      a Campaign Board booking became a Billboard report to-do (and, later, its campaign finished)
 //     live-tomorrow   a booking starts tomorrow
 //     proofs          a booking starts today: "Do the proofs"
 //     ending          a booking's last day is tomorrow
@@ -125,7 +125,7 @@ export async function runCampaignRules(env) {
   const stmts = [];
 
   const { results: rows } = await env.DB.prepare(
-    `SELECT id, name, status, loc, deal, retarget, rotation, start_date, end_date, updated_at
+    `SELECT id, name, status, loc, deal, retarget, rotation, start_date, end_date, created_at, updated_at
      FROM campaigns WHERE deleted = 0`).all();
   const groups = groupBoard(rows);
   const running = (g) => g.status !== "To Hold";
@@ -207,11 +207,24 @@ export async function runCampaignRules(env) {
   // Billboard report to-dos: new ones from the board, and overdue ones.
   const { results: reports } = await env.DB.prepare(
     "SELECT * FROM billboard_campaigns WHERE report_status != 'completed'").all();
+  // When each board booking was made, to tell new bookings from ones already on the board when this began.
+  const madeAt = new Map(rows.map((b) => [b.id, String(b.created_at || "").replace(" ", "T")]));
   for (const r of reports.map(campaignFromRow)) {
     const link = { link_type: "report", link_id: r.id };
     if (r.from_board) {
-      stmts.push(notify(env, { key: `new-report:${r.id}`, kind: "new-report", ...link,
-        title: `New report to do: ${r.client_name}`, body: `Campaign finished ${nice(r.end_date)}. Tick the artworks, then fetch the numbers.` }));
+      // Reports now arrive when the booking is made: first a nudge to set up the live dashboard,
+      // then (for those that arrived before the end) a second when the campaign finishes.
+      const early = String(r.created_at || "").slice(0, 10) <= r.end_date;
+      const booked = madeAt.get(r.board_key) || "";
+      const backlog = early && booked && daysBetween(booked.slice(0, 10), String(r.created_at).slice(0, 10)) > 2;
+      if (!backlog) stmts.push(notify(env, { key: `new-report:${r.id}`, kind: "new-report", ...link,
+        title: `New report to do: ${r.client_name}`,
+        body: r.end_date < today && !early ? `Campaign finished ${nice(r.end_date)}. Tick the artworks, then fetch the numbers.`
+          : `Runs ${nice(r.start_date)} – ${nice(r.end_date)}. Tick the artworks and turn on the client link for the live dashboard.` }));
+      if (early && r.end_date < today) {
+        stmts.push(notify(env, { key: `final-report:${r.id}`, kind: "new-report", ...link,
+          title: `Final report to do: ${r.client_name}`, body: `Campaign finished ${nice(r.end_date)}. Fetch the numbers and send the report.` }));
+      }
     }
     const late = daysBetween(r.end_date, today);
     if (late >= OVERDUE_DAYS) {
