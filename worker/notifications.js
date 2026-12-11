@@ -4,7 +4,7 @@
 // created once. Read/unread is per person (Cloudflare Access email) in `notification_reads`.
 //
 //   Campaign rules (cheap, database only; run on every GET /api/notifications and on the schedule)
-//     new-report      a Campaign Board booking became a Billboard report to-do (and, later, its campaign finished)
+//     new-report      a Campaign Board booking's campaign went live (set up the report), and later finished
 //     live-tomorrow   a booking starts tomorrow
 //     proofs          a booking starts today: "Do the proofs"
 //     ending          a booking's last day is tomorrow
@@ -212,18 +212,25 @@ export async function runCampaignRules(env) {
   for (const r of reports.map(campaignFromRow)) {
     const link = { link_type: "report", link_id: r.id };
     if (r.from_board) {
-      // Reports now arrive when the booking is made: first a nudge to set up the live dashboard,
-      // then (for those that arrived before the end) a second when the campaign finishes.
-      const early = String(r.created_at || "").slice(0, 10) <= r.end_date;
-      const booked = madeAt.get(r.board_key) || "";
-      const backlog = early && booked && daysBetween(booked.slice(0, 10), String(r.created_at).slice(0, 10)) > 2;
-      if (!backlog) stmts.push(notify(env, { key: `new-report:${r.id}`, kind: "new-report", ...link,
-        title: `New report to do: ${r.client_name}`,
-        body: r.end_date < today && !early ? `Campaign finished ${nice(r.end_date)}. Tick the artworks, then fetch the numbers.`
-          : `Runs ${nice(r.start_date)} – ${nice(r.end_date)}. Tick the artworks and turn on the client link for the live dashboard.` }));
-      if (early && r.end_date < today) {
-        stmts.push(notify(env, { key: `final-report:${r.id}`, kind: "new-report", ...link,
-          title: `Final report to do: ${r.client_name}`, body: `Campaign finished ${nice(r.end_date)}. Fetch the numbers and send the report.` }));
+      const made = String(r.created_at || "").slice(0, 10);
+      if (made > r.end_date) {
+        // Report made after the campaign had already finished.
+        stmts.push(notify(env, { key: `new-report:${r.id}`, kind: "new-report", ...link,
+          title: `New report to do: ${r.client_name}`, body: `Campaign finished ${nice(r.end_date)}. Tick the artworks, then fetch the numbers.` }));
+      } else {
+        // Reports arrive when the booking is made, but the nudge waits until the campaign goes live. A report
+        // made after its start only pings if the booking itself is new, not for ones already running when this began.
+        const booked = (madeAt.get(r.board_key) || "").slice(0, 10);
+        const newBooking = !booked || daysBetween(booked, made) <= 2;
+        if (r.start_date <= today && r.end_date >= today && (r.start_date >= made || newBooking)) {
+          stmts.push(notify(env, { key: `live-report:${r.id}`, kind: "new-report", ...link,
+            title: `Report to do: ${r.client_name} is live`,
+            body: `${r.start_date === today ? "Live today" : `Live since ${nice(r.start_date)}`}. Tick the artworks and turn on the client link for the live dashboard.` }));
+        }
+        if (r.end_date < today) {
+          stmts.push(notify(env, { key: `final-report:${r.id}`, kind: "new-report", ...link,
+            title: `Final report to do: ${r.client_name}`, body: `Campaign finished ${nice(r.end_date)}. Fetch the numbers and send the report.` }));
+        }
       }
     }
     const late = daysBetween(r.end_date, today);
