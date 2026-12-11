@@ -28,7 +28,15 @@ export function buildModel(raw) {
   for (const f of footfall) {
     if (f.hours.some((v) => v > 0) && (!liveFrom.has(f.device) || f.date < liveFrom.get(f.device))) liveFrom.set(f.device, f.date);
   }
-  const liveDays = (dev) => (liveFrom.has(dev) ? days.filter((d) => d >= liveFrom.get(dev)).length : 0);
+  // Days each JamBox recorded something. A day after go-live with nothing (missing, or all zeros) means the
+  // tracker was offline: it's left out of averages and listed by footfallOfflineNote().
+  const tracked = new Map();
+  for (const f of footfall) {
+    if (!f.hours.some((v) => v > 0)) continue;
+    if (!tracked.has(f.device)) tracked.set(f.device, new Set());
+    tracked.get(f.device).add(f.date);
+  }
+  const liveDays = (dev) => (tracked.has(dev) ? days.filter((d) => tracked.get(dev).has(d)).length : 0);
 
   const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
   const impressions = (scr, ds) => {
@@ -151,6 +159,25 @@ export function buildModel(raw) {
         .map((g) => ({ location: g.location, date: liveFrom.get(g.device) })).sort((a, b) => a.date.localeCompare(b.date));
     },
 
+    // Full days (up to lastFull) that a live JamBox recorded nothing: [{ location, dates }], per JamBox.
+    offlineFootfall(lastFull = end) {
+      return m.footfallGroups().filter((g) => liveFrom.has(g.device)).map((g) => ({
+        location: g.location,
+        dates: days.filter((d) => d >= liveFrom.get(g.device) && d <= lastFull && !tracked.get(g.device).has(d)),
+      })).filter((x) => x.dates.length);
+    },
+
+    // "Footfall trackers offline on 3 Nov and 12–14 Nov." When locations differ, each gets its name in brackets:
+    // "… on 3–5 Nov (Quadrant Shopping Centre); 10 Nov (Parc Tawe Retail Park)." Or "" when none were offline.
+    footfallOfflineNote(lastFull = end) {
+      const off = m.offlineFootfall(lastFull);
+      if (!off.length) return "";
+      const all = m.footfallGroups().filter((g) => liveFrom.has(g.device)).length;
+      const same = off.length === all && off.every((x) => x.dates.join() === off[0].dates.join());
+      if (same || all === 1) return `Footfall trackers offline on ${dateRuns(off[0].dates)}.`;
+      return `Footfall trackers offline on ${off.map((x) => `${dateRuns(x.dates)} (${x.location})`).join("; ")}.`;
+    },
+
     // The line for client pages and the PDF, or "" when every JamBox was live from the start.
     footfallLiveNote() {
       const late = m.lateFootfall();
@@ -267,6 +294,25 @@ export function groupDays(days, grain, start, completeEnd) {
     label: grain === "week" ? niceDate(g.first, { year: false })
       : `${MONTHS[+g.first.slice(5, 7) - 1]}${i === 0 || g.first.slice(5, 7) === "01" ? ` ${g.first.slice(0, 4)}` : ""}`,
     plays: g.plays, impressions: g.impressions, part: g.done < g.size,
+  }));
+}
+
+// "a", "a and b", "a, b and c"
+function listText(items) {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// Sorted ISO dates as short runs: "3 Nov", "12–14 Nov", "30 Nov – 2 Dec", joined like a list.
+function dateRuns(dates) {
+  const runs = [];
+  for (const d of [...dates].sort()) {
+    const last = runs[runs.length - 1];
+    if (last && addDays(last[1], 1) === d) last[1] = d; else runs.push([d, d]);
+  }
+  return listText(runs.map(([a, b]) => {
+    if (a === b) return niceDate(a, { year: false });
+    if (a.slice(0, 7) === b.slice(0, 7)) return `${toDate(a).getUTCDate()}–${niceDate(b, { year: false })}`;
+    return `${niceDate(a, { year: false })} – ${niceDate(b, { year: false })}`;
   }));
 }
 

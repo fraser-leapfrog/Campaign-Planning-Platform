@@ -102,6 +102,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 300 16px/1.5 
 }
 
 /* e.g. "Footfall tracking became live on …" */
+.note + .note { margin-top: -10px; }
 .note { margin: -4px 0 18px; padding: 12px 16px; border-radius: 12px; background: var(--lavender); color: var(--plum);
   font-size: 14.5px; font-weight: 400; line-height: 1.45; }
 .key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }

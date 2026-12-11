@@ -213,11 +213,13 @@ function renderBody(d, sel) {
   const footfall = d.include_footfall && t.impressions !== null;
 
   // A JamBox installed after the campaign started: say when footfall tracking went live.
-  const liveNote = footfall ? m.footfallLiveNote() : "";
-  const trackingNote = liveNote ? `<p class="note">${esc(liveNote)}</p>` : "";
 
   // Averages and the hourly pattern use complete days only (today is still counting).
   const completeEnd = partial ? addDays(to, -1) : to;
+
+  // Footfall notes: tracking went live inside the range, and full days a tracker recorded nothing.
+  const notes = footfall ? [m.footfallLiveNote(), m.footfallOfflineNote(completeEnd)].filter(Boolean) : [];
+  const trackingNote = notes.map((x) => `<p class="note">${esc(x)}</p>`).join("");
   const completeDays = days.filter((x) => x.date <= completeEnd);
   const avgPlays = completeDays.length ? completeDays.reduce((a, x) => a + x.plays, 0) / completeDays.length : null;
   const avgAirtime = completeDays.length ? completeDays.reduce((a, x) => a + x.airtime_s, 0) / completeDays.length : null;
