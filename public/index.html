@@ -1180,6 +1180,7 @@
 
       <div class="modal-actions">
         <button type="button" class="btn btn-danger" id="modal-delete" style="display:none;">Delete campaign</button>
+        <button type="button" class="btn btn-ghost" id="modal-report" style="display:none;">Open report</button>
         <div style="display:flex; gap:10px; margin-left:auto;">
           <button type="button" class="btn btn-ghost" id="modal-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">Save campaign</button>
@@ -1437,6 +1438,7 @@
     toast: document.getElementById('toast'),
     modalBackdrop: document.getElementById('modal-backdrop'),
     modalTitle: document.getElementById('modal-title'),
+    modalReport: document.getElementById('modal-report'),
     modalClose: document.getElementById('modal-close'),
     modalCancel: document.getElementById('modal-cancel'),
     modalDelete: document.getElementById('modal-delete'),
@@ -2959,6 +2961,7 @@
       [...els.statusGroup.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.status === group.s)));
       setRotation(rotationOf(group) || '1/18');
       editModalGroupRef = group;
+      showReportLink(group.memberIds);
     } else {
       editingMemberIds = null;
       editModalGroupRef = null;
@@ -2969,6 +2972,30 @@
     els.fName.focus();
   }
   let editModalGroupRef = null;
+
+  // "Open report": the Billboard Reporting report made from this booking (see /api/billboard/board-links).
+  let reportLinkFor = null;
+  async function showReportLink(memberIds) {
+    els.modalReport.style.display = 'none';
+    reportLinkFor = null;
+    const ids = [...memberIds];
+    try {
+      const links = await apiRequest('/api/billboard/board-links');
+      if (editingMemberIds !== memberIds) return;   // the window moved on to another campaign meanwhile
+      const r = links.find(l => l.board_ids.some(id => ids.includes(id)));
+      if (!r) return;
+      reportLinkFor = r.id;
+      const today = new Date().toISOString().slice(0, 10);
+      els.modalReport.textContent = r.report_status === 'completed' ? 'Open report (done)'
+        : r.share_enabled && r.end_date >= today ? 'Open live report' : 'Open report';
+      els.modalReport.style.display = '';
+    } catch (_) { /* no link: the button just stays hidden */ }
+  }
+  els.modalReport.addEventListener('click', () => {
+    if (!reportLinkFor || !window.Billboard) return;
+    closeModal();
+    window.Billboard.openReport(reportLinkFor);
+  });
 
   function closeModal() {
     els.modalBackdrop.classList.remove('open');

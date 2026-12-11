@@ -938,6 +938,16 @@ async function route(request, env, path, email) {
     }
   }
 
+  // ---- Campaign Board -> report links, for the "Open report" button in the board's Edit campaign window
+  if (path === "/board-links" && m === "GET") {
+    // Sync first, so a booking saved a moment ago already has its report.
+    try { await syncFromBoard(env); } catch (e) { console.error("billboard board sync failed", e); }
+    const { results } = await env.DB.prepare(
+      "SELECT id, board_ids, report_status, share_enabled, end_date FROM billboard_campaigns WHERE board_ids != '[]'").all();
+    return json(results.map((r) => ({ id: r.id, board_ids: JSON.parse(r.board_ids || "[]"), report_status: r.report_status,
+      share_enabled: !!r.share_enabled, end_date: r.end_date })));
+  }
+
   // ---- campaigns
   if (path === "/campaigns" && m === "GET") {
     // A failed board sync shouldn't stop the list loading.
