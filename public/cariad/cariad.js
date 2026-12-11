@@ -196,7 +196,7 @@ function render() {
     : null;
   body.replaceChildren(...[env,
     el("h3", { class: "cr-section" }, "Facebook & Instagram ads"),
-    el("p", { class: "cr-note" }, "Meta's own figures for these dates. Bookings = YouCanBookMe bookings Meta credits to the ads. The form and ad filters don't apply here."),
+    el("p", { class: "cr-note" }, "Meta's own figures for these dates. Meta's booking estimate includes people who only saw an ad (1-day view) as well as those who clicked (7-day click), and isn't checked against our records. Confirmed bookings are below. The form and ad filters don't apply here."),
     renderAdKpis(), renderAdTable(),
     el("h3", { class: "cr-section" }, "Leads and bookings"),
     el("p", { class: "cr-note" }, "Our own records. Click a figure to filter the leads."),
@@ -216,12 +216,15 @@ function renderAdKpis() {
   }
   const t = m.totals;
   return el("section", { class: "cr-kpis", "aria-label": "Ad results" },
-    kpi("Bookings", int(t.conversions), orDash(t.costPerConversion, (v) => gbp(v) + " each"), "cr-total"),
     kpi("Leads", int(t.leads), orDash(t.costPerLead, (v) => gbp(v) + " each")),
     kpi("Spent", gbp(t.spend)),
     kpi("Reach", int(t.reach), t.frequency ? `seen ${t.frequency}× each` : "people who saw an ad"),
     kpi("Impressions", int(t.impressions), orDash(t.cpm, (v) => gbp(v) + " per 1,000")),
-    kpi("Link clicks", int(t.linkClicks), [orDash(t.ctr, (v) => v.toFixed(2) + "% CTR"), orDash(t.cpc, (v) => gbp(v) + " each")].join(" · ")));
+    kpi("Link clicks", int(t.linkClicks), [orDash(t.ctr, (v) => v.toFixed(2) + "% CTR"), orDash(t.cpc, (v) => gbp(v) + " each")].join(" · ")),
+    kpi("Website bookings (Meta's estimate)", int(t.conversions),
+      t.conversionsAfterClick === null || t.conversionsAfterClick === undefined
+        ? orDash(t.costPerConversion, (v) => gbp(v) + " each")
+        : `${int(t.conversionsAfterClick)} after a click · ${int(t.conversionsAfterView)} after a view`));
 }
 
 function renderAdTable() {
@@ -232,13 +235,13 @@ function renderAdTable() {
   return el("div", { class: "chart-card cr-table-card" },
     el("div", { class: "chart-card-head" }, el("h2", {}, "By ad"), el("span", { class: "cr-muted" }, ads.length + (ads.length === 1 ? " ad" : " ads") + " with spend")),
     el("div", { class: "cr-table-wrap" }, el("table", { class: "cr-table cr-static-rows" },
-      el("thead", {}, el("tr", {}, [["Ad"], ["Spent", 1], ["Impressions", 1], ["Link clicks", 1], ["CTR", 1], ["Leads", 1], ["Cost per lead", 1], ["Bookings", 1]]
+      el("thead", {}, el("tr", {}, [["Ad"], ["Spent", 1], ["Impressions", 1], ["Link clicks", 1], ["CTR", 1], ["Leads", 1], ["Cost per lead", 1], ["Bookings (Meta est.)", 1]]
         .map(([h, n]) => el("th", { class: n ? "cr-num" : null }, h)))),
       el("tbody", {}, ads.map((a) => el("tr", {},
         el("td", { "data-label": "Ad" }, el("div", {}, a.adName, el("div", { class: "cr-muted" }, a.campaignName))),
         num("Spent", gbp(a.spend)), num("Impressions", int(a.impressions)), num("Link clicks", int(a.linkClicks)),
         num("CTR", orDash(a.ctr, (v) => v.toFixed(2) + "%")), num("Leads", int(a.leads)),
-        num("Cost per lead", orDash(a.costPerLead, gbp)), num("Bookings", int(a.conversions))))))));
+        num("Cost per lead", orDash(a.costPerLead, gbp)), num("Bookings (Meta est.)", int(a.conversions))))))));
 }
 
 function renderWeb() {
