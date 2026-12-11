@@ -494,6 +494,52 @@
 
   .field-hint { font-size: 12.5px; color: var(--text-muted); }
 
+  /* ---------- Navori order (the play order to type into Navori for one venue and day) ---------- */
+  .order-btn { white-space: nowrap; }
+  .modal.order-modal { max-width: 680px; }
+  .order-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .order-date { display: inline-flex; align-items: center; gap: 4px; }
+  .order-date input[type="date"] { width: auto; }
+  .order-step {
+    width: 34px; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--line);
+    background: var(--surface-2); color: var(--text-muted); cursor: pointer; font-size: 16px; line-height: 1;
+  }
+  .order-step:hover { color: var(--text); border-color: var(--purple-2); }
+  .order-venues { display: flex; flex-wrap: wrap; gap: 6px; }
+  .order-venues .chip { padding: 6px 12px; font-size: 13px; }
+  .order-summary { font-size: 13.5px; margin: 4px 0 4px; font-weight: 500; }
+  .order-summary.over { color: var(--st-red); }
+  .order-repeats { font-size: 12.5px; color: var(--text-muted); margin: 0 0 14px; }
+  .order-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; }
+  .order-row {
+    display: grid; grid-template-columns: 30px 6px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    padding: 8px 12px; font-size: 13.5px;
+  }
+  .order-row + .order-row { border-top: 1px solid var(--line); }
+  .order-row:nth-child(even) { background: var(--surface-2); }
+  .order-num { font-family: var(--font-head); font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .order-swatch { width: 6px; height: 22px; border-radius: 3px; background: var(--st-gray); }
+  .order-row[data-kind="six"] .order-swatch { background: var(--purple); }
+  .order-row[data-kind="comp"] .order-swatch { background: var(--st-blue); }
+  .order-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .order-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .order-tag { font-size: 11px; color: var(--text-muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; background: var(--surface); }
+  .order-tag[data-tone="comp"] { color: var(--st-blue); border-color: color-mix(in srgb, var(--st-blue) 40%, var(--line)); }
+  .order-tag[data-tone="warn"] { color: var(--st-orange); border-color: color-mix(in srgb, var(--st-orange) 40%, var(--line)); }
+  .order-tag[data-tone="new"] { color: var(--live); border-color: color-mix(in srgb, var(--live) 40%, var(--line)); }
+  .order-empty { padding: 22px 14px; text-align: center; color: var(--text-muted); font-size: 13.5px; border: 1px dashed var(--line); border-radius: var(--radius-m); }
+  .order-notes { margin-top: 14px; display: grid; gap: 6px; font-size: 12.5px; color: var(--text-muted); }
+  .order-notes strong { color: var(--text); font-weight: 600; }
+  .order-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+  .order-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .order-legend i { width: 6px; height: 14px; border-radius: 3px; background: var(--st-gray); display: inline-block; }
+  .order-legend i[data-kind="six"] { background: var(--purple); }
+  .order-legend i[data-kind="comp"] { background: var(--st-blue); }
+  @media (max-width: 480px) {
+    .order-row { grid-template-columns: 24px 6px minmax(0, 1fr); }
+    .order-tags { grid-column: 3; justify-content: flex-start; }
+  }
+
   .modal-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 
   .toast {
@@ -854,6 +900,10 @@
       </div>
       <button class="today-btn" id="today-btn" type="button">Today</button>
     </div>
+    <button class="btn btn-ghost icon-text-btn order-btn" id="order-btn" type="button" title="The play order to put into Navori for the date picked">
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M4.5 3h7M4.5 6.5h7M4.5 10h7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M1.5 3h.5M1.5 6.5h.5M1.5 10h.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      Navori order
+    </button>
   </div>
 
   <div class="utility-row">
@@ -1149,6 +1199,38 @@
     </div>
     <p class="field-hint" style="margin-bottom: 16px;">Deleted campaigns land here instead of disappearing. Restore brings one back to the board.</p>
     <div class="card-list" id="archive-list"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="order-backdrop">
+  <div class="modal order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
+    <div class="modal-head">
+      <h2 id="order-title">Navori order</h2>
+      <button class="modal-close" id="order-close" aria-label="Close">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="order-controls">
+      <div class="order-date">
+        <button type="button" class="order-step" id="order-prev" aria-label="Day before">&lsaquo;</button>
+        <input type="date" id="order-date" aria-label="Date" />
+        <button type="button" class="order-step" id="order-next" aria-label="Day after">&rsaquo;</button>
+      </div>
+      <div class="order-venues" id="order-venues" role="group" aria-label="Venue"></div>
+    </div>
+    <p class="order-summary" id="order-summary"></p>
+    <p class="order-repeats" id="order-repeats"></p>
+    <div id="order-body"></div>
+    <div class="order-legend">
+      <span><i data-kind="six"></i>1/6 (3 plays a loop)</span>
+      <span><i></i>1/18 (1 play)</span>
+      <span><i data-kind="comp"></i>Comp</span>
+    </div>
+    <div class="order-notes" id="order-notes"></div>
+    <div class="modal-actions">
+      <span class="field-hint">One row per play. Every playlist plays 1 media each time it comes round.</span>
+      <button type="button" class="btn btn-primary" id="order-copy">Copy order</button>
+    </div>
   </div>
 </div>
 
@@ -2459,6 +2541,249 @@
   els.archiveClose.addEventListener('click', closeArchive);
   els.archiveBackdrop.addEventListener('click', (e) => { if (e.target === els.archiveBackdrop) closeArchive(); });
 
+  /* ---------- Navori order ----------
+     The board books 1/6 as 3 slots and 1/18 as 1 slot of the venue's loop. In Navori each
+     slot is one row of the day's time slot (a playlist that plays 1 media), so the order
+     here lists one row per slot. 1/6 campaigns are spread evenly round the loop (every
+     loop-length / 3 rows), several 1/6s are staggered so they don't bunch up, and
+     campaigns from the same advertiser (e.g. "Clogau" and "Clogua - SAME CAMPAIGN MORE
+     PLAYS") are kept apart too. "To Hold" campaigns are left out. */
+  let orderDate = null;
+  let orderLoc = null;
+  let orderText = '';
+
+  function advertiserWord(name) {
+    const words = String(name).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+    const skip = new Set(['the', 'a', 'an']);
+    return words.find(w => !skip.has(w)) || words[0] || '';
+  }
+  // Same word, or one typo / one swapped pair apart (Clogau vs Clogua), for words of 5+ letters.
+  function nearlySameWord(a, b) {
+    if (a === b) return true;
+    if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+    if (a.length === b.length) {
+      const diff = [];
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+      if (diff.length === 1) return true;
+      return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
+    }
+    const [sh, lo] = a.length < b.length ? [a, b] : [b, a];
+    for (let i = 0; i < lo.length; i++) if (lo.slice(0, i) + lo.slice(i + 1) === sh) return true;
+    return false;
+  }
+
+  // items: [{ slots, name, ... }] in priority order. Returns one item per row of the loop.
+  function buildNavoriOrder(items) {
+    const N = items.reduce((sum, it) => sum + it.slots, 0);
+    if (!N) return [];
+    const ads = [];
+    items.forEach(it => {
+      const w = advertiserWord(it.name);
+      let ad = ads.find(a => nearlySameWord(a.word, w));
+      if (!ad) { ad = { word: w, items: [], weight: 0, i: ads.length }; ads.push(ad); }
+      ad.items.push(it);
+      ad.weight += it.slots;
+    });
+    const sorted = ads.slice().sort((a, b) => b.weight - a.weight || a.i - b.i);
+    const rows = new Array(N).fill(null);
+    const dist = (a, b) => { const d = Math.abs(a - b) % N; return Math.min(d, N - d); };
+    const nearestFree = (target, taken) => {
+      for (let d = 0; d < N; d++) {
+        for (const p of [(target + d) % N, (target - d + N) % N]) if (!rows[p] && !taken.has(p)) return p;
+      }
+      return -1;
+    };
+    const heavyTotal = sorted.reduce((sum, a) => sum + (a.weight > 1 ? a.weight : 0), 0);
+    let heavySoFar = 0;
+    sorted.forEach(ad => {
+      // This advertiser's plays, taking turns across its campaigns.
+      const queue = [];
+      const left = ad.items.map(it => it.slots);
+      while (queue.length < ad.weight) ad.items.forEach((it, k) => { if (left[k] > 0) { queue.push(it); left[k]--; } });
+      if (ad.weight === 1) { rows[rows.indexOf(null)] = queue[0]; return; }
+      const step = N / ad.weight;
+      // Stagger where each repeating advertiser starts, across one gap of the loop.
+      const pref = Math.round(heavySoFar / heavyTotal * step) % N;
+      heavySoFar += ad.weight;
+      let best = null;
+      for (let o = 0; o < N; o++) {
+        if (rows[o]) continue;
+        const taken = new Set();
+        let cost = 0;
+        for (let k = 0; k < ad.weight; k++) {
+          const t = Math.round(o + k * step) % N;
+          const p = nearestFree(t, taken);
+          taken.add(p);
+          cost += dist(p, t) * 10;
+        }
+        const pos = [...taken].sort((a, b) => a - b);
+        const gaps = pos.map((p, k) => ((pos[(k + 1) % pos.length] - p + N) % N) || N);
+        cost += Math.max(...gaps) - Math.min(...gaps);
+        cost += dist(o, pref) / (N + 1);
+        if (!best || cost < best.cost) best = { cost, pos };
+      }
+      best.pos.forEach((p, k) => { rows[p] = queue[k]; });
+    });
+    return rows;
+  }
+
+  // Booked groups at a venue on one day (To Hold split out).
+  function groupsOnDay(loc, day) {
+    const groups = groupRows(getAllRows().filter(r => r.loc.includes(loc)));
+    const on = groups.filter(g => {
+      const gs = parseDate(g.start), ge = parseDate(g.end);
+      if (!gs && !ge) return false;
+      if (gs && gs > day) return false;
+      if (ge && ge < day) return false;
+      return true;
+    });
+    return { booked: on.filter(g => g.s !== 'To Hold'), held: on.filter(g => g.s === 'To Hold') };
+  }
+
+  function fmtLongDate(d) {
+    return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function renderOrder() {
+    const day = orderDate;
+    const loc = orderLoc;
+    document.getElementById('order-date').value = isoDate(day);
+    const venues = document.getElementById('order-venues');
+    venues.innerHTML = '';
+    LOCATIONS.forEach(l => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.dataset.loc = l.key;
+      b.textContent = l.key;
+      b.setAttribute('aria-pressed', String(l.key === loc));
+      venues.appendChild(b);
+    });
+
+    const { booked, held } = groupsOnDay(loc, day);
+    const capacity = CAPACITY[loc] || 0;
+    // Longest-running first, so the order stays much the same from one day to the next.
+    const items = booked
+      .map(g => ({ g, name: g.displayName, slots: inventoryWeight(g) }))
+      .sort((a, b) => (a.g.start || '').localeCompare(b.g.start || '') || a.name.localeCompare(b.name));
+    const rows = buildNavoriOrder(items);
+    const N = rows.length;
+    const iso = isoDate(day);
+
+    const summary = document.getElementById('order-summary');
+    summary.classList.toggle('over', N > capacity);
+    if (!N) summary.textContent = `Nothing booked at ${loc} on ${fmtLongDate(day)}.`;
+    else if (N > capacity) summary.textContent = `${N} plays a loop, but ${loc} only has ${capacity} slots: overbooked by ${N - capacity}.`;
+    else if (N < capacity) summary.textContent = `${N} of ${capacity} slots booked. ${capacity - N} unsold, so the loop is ${N} plays long.`;
+    else summary.textContent = `${N} of ${capacity} slots booked. The loop is full.`;
+
+    // How often the repeating advertisers come round.
+    const positions = new Map();
+    rows.forEach((it, i) => {
+      const key = advertiserWord(it.name);
+      const found = [...positions.keys()].find(k => nearlySameWord(k, key)) || key;
+      if (!positions.has(found)) positions.set(found, { name: it.name, pos: [] });
+      positions.get(found).pos.push(i);
+    });
+    const repeats = [...positions.values()].filter(p => p.pos.length > 1).map(p => {
+      const gaps = p.pos.map((x, k) => ((p.pos[(k + 1) % p.pos.length] - x + N) % N) || N);
+      const lo = Math.min(...gaps), hi = Math.max(...gaps);
+      return `${p.name} every ${lo === hi ? lo : lo + '–' + hi} plays`;
+    });
+    document.getElementById('order-repeats').textContent = repeats.length ? 'Repeats: ' + repeats.join(' · ') : '';
+
+    const body = document.getElementById('order-body');
+    body.innerHTML = '';
+    if (!N) {
+      const e = document.createElement('div');
+      e.className = 'order-empty';
+      e.textContent = 'No booked campaigns on this day.';
+      body.appendChild(e);
+    } else {
+      const ol = document.createElement('ol');
+      ol.className = 'order-list';
+      rows.forEach((it, i) => {
+        const g = it.g;
+        const rot = rotationOf(g);
+        const li = document.createElement('li');
+        li.className = 'order-row';
+        li.dataset.kind = g.deal === 'Comp' ? 'comp' : (rot === '1/6' ? 'six' : 'one');
+        const num = document.createElement('span'); num.className = 'order-num'; num.textContent = i + 1;
+        const sw = document.createElement('span'); sw.className = 'order-swatch';
+        const nm = document.createElement('span'); nm.className = 'order-name'; nm.textContent = it.name; nm.title = it.name;
+        const tags = document.createElement('span'); tags.className = 'order-tags';
+        const tag = (text, tone) => { const t = document.createElement('span'); t.className = 'order-tag'; if (tone) t.dataset.tone = tone; t.textContent = text; tags.appendChild(t); };
+        if (g.start === iso) tag('Starts today', 'new');
+        if (g.end === iso) tag('Last day', 'warn');
+        if (!['Live', 'In Flight', 'Scheduled', 'Completed'].includes(g.s)) tag(g.s === 'Artwork Recieved' ? 'Artwork Received' : g.s, 'warn');
+        if (g.deal === 'Comp') tag('Comp', 'comp');
+        if (rot) {
+          const b = document.createElement('span');
+          b.className = 'rotation-badge'; b.dataset.rotation = rot; b.textContent = rot;
+          tags.appendChild(b);
+        }
+        li.append(num, sw, nm, tags);
+        ol.appendChild(li);
+      });
+      body.appendChild(ol);
+    }
+
+    // What changed since the day before, and what's held but not in the order.
+    const notes = document.getElementById('order-notes');
+    notes.innerHTML = '';
+    const note = (label, text) => {
+      const d = document.createElement('div');
+      const st = document.createElement('strong'); st.textContent = label + ' ';
+      d.append(st, document.createTextNode(text));
+      notes.appendChild(d);
+    };
+    const prev = addDays(day, -1);
+    const prevNames = new Set(groupsOnDay(loc, prev).booked.map(g => g.displayName));
+    const nowNames = new Set(booked.map(g => g.displayName));
+    const added = [...nowNames].filter(n => !prevNames.has(n));
+    const removed = [...prevNames].filter(n => !nowNames.has(n));
+    const prevLabel = prev.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    if (!added.length && !removed.length) note(`Since ${prevLabel}:`, 'no changes.');
+    else {
+      if (added.length) note(`New since ${prevLabel}:`, added.join(', '));
+      if (removed.length) note(`Off since ${prevLabel}:`, removed.join(', '));
+    }
+    if (held.length) note('On hold, not in the order:', held.map(g => g.displayName).join(', '));
+
+    orderText = [`${loc} · ${fmtLongDate(day)}`]
+      .concat(rows.map((it, i) => `${i + 1}. ${it.name} (${rotationOf(it.g) || '1/18'}${it.g.deal === 'Comp' ? ', comp' : ''})`))
+      .join('\n');
+  }
+
+  function openOrder() {
+    orderDate = new Date(refStart);
+    orderLoc = activeLoc;
+    renderOrder();
+    els.orderBackdrop.classList.add('open');
+  }
+  function closeOrder() { els.orderBackdrop.classList.remove('open'); }
+  els.orderBackdrop = document.getElementById('order-backdrop');
+  document.getElementById('order-btn').addEventListener('click', openOrder);
+  document.getElementById('order-close').addEventListener('click', closeOrder);
+  els.orderBackdrop.addEventListener('click', (e) => { if (e.target === els.orderBackdrop) closeOrder(); });
+  document.getElementById('order-date').addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    orderDate = parseDate(e.target.value);
+    renderOrder();
+  });
+  document.getElementById('order-prev').addEventListener('click', () => { orderDate = addDays(orderDate, -1); renderOrder(); });
+  document.getElementById('order-next').addEventListener('click', () => { orderDate = addDays(orderDate, 1); renderOrder(); });
+  document.getElementById('order-venues').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    orderLoc = b.dataset.loc;
+    renderOrder();
+  });
+  document.getElementById('order-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(orderText); showToast('Order copied'); }
+    catch (err) { showToast('Could not copy — select the list instead'); }
+  });
+
   /* ---------- Modal ---------- */
   function setRotation(value) {
     selectedRotation = value;
@@ -2657,6 +2982,7 @@
     if (e.key !== 'Escape') return;
     if (els.modalBackdrop.classList.contains('open')) closeModal();
     if (els.archiveBackdrop.classList.contains('open')) closeArchive();
+    if (els.orderBackdrop.classList.contains('open')) closeOrder();
     if (els.mktModalBackdrop.classList.contains('open')) closeMktModal();
     if (els.ideaModalBackdrop.classList.contains('open')) closeIdeaModal();
   });
@@ -3393,6 +3719,7 @@
       if (document.visibilityState !== 'visible') return;
       if (els.modalBackdrop.classList.contains('open') || els.archiveBackdrop.classList.contains('open')) return;
       try { await afterMutation(); } catch (err) { /* keep last-known-good state on a transient failure */ }
+      if (els.orderBackdrop.classList.contains('open')) renderOrder();
       const mktModalsClosed = !els.mktModalBackdrop.classList.contains('open') && !els.ideaModalBackdrop.classList.contains('open');
       if (!els.viewMarketing.hidden && mktModalsClosed) {
         try { await updateMarketing(); } catch (err) { /* keep last-known-good state on a transient failure */ }
