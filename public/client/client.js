@@ -2,7 +2,7 @@
 // (GET /client/api/<token>). Uses the same maths as the PDF report (billboard/model.js), served
 // via /client/lib so nothing else in the app is reachable from here.
 
-import { buildModel, fmtInt, fmtHM, niceDate } from "./lib/model.js";
+import { buildModel, fmtInt, fmtHM, niceDate, longDate } from "./lib/model.js";
 import { columnChart } from "./lib/charts.js";
 
 // leapfrogadvertising.com/reports/<slug> (what clients get) or /client/<slug> (The Pond preview).
@@ -177,6 +177,26 @@ function render() {
   const today = partial ? days[days.length - 1] : null;
   const footfall = d.include_footfall && t.impressions !== null;
 
+  // A JamBox installed after the campaign started has nothing (or only zeros) before its first day of footfall.
+  // Each JamBox's go-live date is its first day with any footfall; if that's after the start, say so.
+  let trackingNote = "";
+  if (footfall) {
+    const firstDay = new Map();
+    for (const f of d.footfall) {
+      if (f.hours.some((v) => v > 0) && (!firstDay.has(f.device) || f.date < firstDay.get(f.device))) firstDay.set(f.device, f.date);
+    }
+    const late = m.footfallGroups()
+      .filter((g) => firstDay.has(g.device) && firstDay.get(g.device) > d.start_date)
+      .map((g) => ({ date: firstDay.get(g.device), location: g.location }));
+    const dates = [...new Set(late.map((x) => x.date))];
+    const when = dates.length === 1 ? longDate(dates[0])
+      : late.sort((a, b) => a.date.localeCompare(b.date)).map((x) => `${longDate(x.date)} at ${x.location}`)
+          .join(", ").replace(/, ([^,]*)$/, " and $1");
+    if (late.length) {
+      trackingNote = `<p class="note">Footfall tracking became live on ${esc(when)}, so this report only includes footfall tracking since then.</p>`;
+    }
+  }
+
   // Averages and the hourly pattern use complete days only (today is still counting).
   const completeEnd = partial ? addDays(d.through, -1) : d.through;
   const completeDays = days.filter((x) => x.date <= completeEnd);
@@ -238,7 +258,7 @@ function render() {
       ${artRows.map((r) => `<tr><td class="name">${esc(r.artwork)}</td><td class="n">${fmtInt(r.plays)}</td><td class="n">${fmtHM(r.airtime_s)}</td></tr>`).join("")}
       </tbody></table></div></div>` : "";
 
-  $("app").innerHTML = `${hero}${photo}<div class="tiles">${tiles.join("")}</div>${dailyCards}${hourlyCard}${screenTable}${artTable}`;
+  $("app").innerHTML = `${hero}${photo}<div class="tiles">${tiles.join("")}</div>${trackingNote}${dailyCards}${hourlyCard}${screenTable}${artTable}`;
 
   drawCharts = () => {
     const labels = bars.map((b) => b.label);
