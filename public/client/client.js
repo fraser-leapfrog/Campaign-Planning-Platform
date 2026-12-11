@@ -18,10 +18,12 @@ const addDays = (s, n) => { const d = toDate(s); d.setUTCDate(d.getUTCDate() + n
 const addMonths = (s, n) => { const d = toDate(s); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// Long campaigns get fewer, bigger bars: weekly once the campaign runs 3 months or more, monthly at 6 months or
-// more. Judged on the whole campaign (start to end date), so a chart never changes shape halfway through.
-function chartGrain(start, end) {
-  return end >= addMonths(start, 6) ? "month" : end >= addMonths(start, 3) ? "week" : "day";
+// Long campaigns get fewer, bigger bars: weekly once the campaign runs 3 months or more (judged on the whole
+// campaign, start to end date), monthly at 6 months or more. A monthly campaign stays weekly until it has 3 months
+// of numbers (start to `through`), so its first months aren't just one or two bars.
+function chartGrain(start, end, through) {
+  if (end >= addMonths(start, 6) && through >= addMonths(start, 3)) return "month";
+  return end >= addMonths(start, 3) ? "week" : "day";
 }
 
 // Adds the days up into weeks (7-day blocks from the start date, labelled with their first day) or calendar
@@ -203,7 +205,7 @@ function render() {
   }
 
   // Charts are drawn at the card's real width so the labels stay readable on phones.
-  const grain = chartGrain(d.start_date, d.end_date);
+  const grain = chartGrain(d.start_date, d.end_date, d.through);
   const bars = grain === "day"
     ? days.map((x, i) => ({ label: niceDate(x.date, { year: false }), plays: x.plays, impressions: x.impressions || 0,
         part: partial && i === days.length - 1 }))
