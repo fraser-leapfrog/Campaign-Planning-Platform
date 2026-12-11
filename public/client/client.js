@@ -2,7 +2,7 @@
 // (GET /client/api/<token>). Uses the same maths as the PDF report (billboard/model.js), served
 // via /client/lib so nothing else in the app is reachable from here.
 
-import { buildModel, fmtInt, fmtHM, niceDate, chartGrain, groupDays } from "./lib/model.js";
+import { buildModel, fmtInt, fmtHM, niceDate, chartGrain, groupDays, dateRuns } from "./lib/model.js";
 import { columnChart } from "./lib/charts.js";
 
 // leapfrogadvertising.com/reports/<slug> (what clients get) or /client/<slug> (The Pond preview).
@@ -218,11 +218,9 @@ function renderBody(d, sel) {
   const completeEnd = partial ? addDays(to, -1) : to;
 
   // Footfall notes: tracking went live inside the range, and full days a tracker recorded nothing.
-  // (the go-live line sits under the tiles; the offline line under the impressions chart).
+  // (the go-live line sits under the tiles; the offline line under the impressions chart, further down).
   const liveNote = footfall ? m.footfallLiveNote() : "";
   const trackingNote = liveNote ? `<p class="note">${esc(liveNote)}</p>` : "";
-  const offline = footfall ? m.footfallOfflineNote(completeEnd) : "";
-  const offlineNote = offline ? `<p class="note in-card">${esc(offline)}</p>` : "";
   const completeDays = days.filter((x) => x.date <= completeEnd);
   const avgPlays = completeDays.length ? completeDays.reduce((a, x) => a + x.plays, 0) / completeDays.length : null;
   const avgAirtime = completeDays.length ? completeDays.reduce((a, x) => a + x.airtime_s, 0) / completeDays.length : null;
@@ -249,6 +247,15 @@ function renderBody(d, sel) {
     ? days.map((x, i) => ({ label: niceDate(x.date, { year: false }), plays: x.plays, impressions: x.impressions || 0,
         part: partial && i === days.length - 1 }))
     : groupDays(days, grain, from, completeEnd);
+  // "Footfall trackers offline on …" only when the impressions chart shows a 0 because of it: a day with nothing
+  // from any tracker (daily bars), or a whole week of those (weekly bars). Not for monthly bars.
+  let zeroDays = footfall && grain !== "month" ? m.footfallZeroDays(completeEnd) : [];
+  if (grain === "week") {
+    const zero = new Set(zeroDays);
+    const weekOf = (x) => Math.floor(daysBetween(from, x) / 7);
+    zeroDays = zeroDays.filter((x) => days.filter((y) => weekOf(y.date) === weekOf(x)).every((y) => zero.has(y.date)));
+  }
+  const offlineNote = zeroDays.length ? `<p class="note in-card">Footfall trackers offline on ${esc(dateRuns(zeroDays))}.</p>` : "";
   const per = grain === "day" ? "per day" : grain === "week" ? "per week" : "per month";
   const playsSub = grain === "day" ? "Every time your advert played"
     : grain === "week" ? "Every time your advert played, week by week" : "Every time your advert played, month by month";

@@ -29,7 +29,7 @@ export function buildModel(raw) {
     if (f.hours.some((v) => v > 0) && (!liveFrom.has(f.device) || f.date < liveFrom.get(f.device))) liveFrom.set(f.device, f.date);
   }
   // Days each JamBox recorded something. A day after go-live with nothing (missing, or all zeros) means the
-  // tracker was offline: it's left out of averages and listed by footfallOfflineNote().
+  // tracker was offline: it's left out of averages (and, when every tracker was, see footfallZeroDays()).
   const tracked = new Map();
   for (const f of footfall) {
     if (!f.hours.some((v) => v > 0)) continue;
@@ -159,23 +159,13 @@ export function buildModel(raw) {
         .map((g) => ({ location: g.location, date: liveFrom.get(g.device) })).sort((a, b) => a.date.localeCompare(b.date));
     },
 
-    // Full days (up to lastFull) that a live JamBox recorded nothing: [{ location, dates }], per JamBox.
-    offlineFootfall(lastFull = end) {
-      return m.footfallGroups().filter((g) => liveFrom.has(g.device)).map((g) => ({
-        location: g.location,
-        dates: days.filter((d) => d >= liveFrom.get(g.device) && d <= lastFull && !tracked.get(g.device).has(d)),
-      })).filter((x) => x.dates.length);
-    },
-
-    // "Footfall trackers offline on 3 Nov and 12–14 Nov." When locations differ, each gets its name in brackets:
-    // "… on 3–5 Nov (Quadrant Shopping Centre); 10 Nov (Parc Tawe Retail Park)." Or "" when none were offline.
-    footfallOfflineNote(lastFull = end) {
-      const off = m.offlineFootfall(lastFull);
-      if (!off.length) return "";
-      const all = m.footfallGroups().filter((g) => liveFrom.has(g.device)).length;
-      const same = off.length === all && off.every((x) => x.dates.join() === off[0].dates.join());
-      if (same || all === 1) return `Footfall trackers offline on ${dateRuns(off[0].dates)}.`;
-      return `Footfall trackers offline on ${off.map((x) => `${dateRuns(x.dates)} (${x.location})`).join("; ")}.`;
+    // Full days (up to lastFull) when no tracker counted anything after footfall tracking began, so the
+    // impressions chart shows a 0 for that day.
+    footfallZeroDays(lastFull = end) {
+      const devices = m.footfallGroups().map((g) => g.device).filter((dev) => liveFrom.has(dev));
+      if (!devices.length) return [];
+      const first = devices.map((dev) => liveFrom.get(dev)).sort()[0];
+      return days.filter((d) => d >= first && d <= lastFull && devices.every((dev) => !tracked.get(dev).has(d)));
     },
 
     // The line for client pages and the PDF, or "" when every JamBox was live from the start.
@@ -303,7 +293,7 @@ function listText(items) {
 }
 
 // Sorted ISO dates as short runs: "3 Nov", "12–14 Nov", "30 Nov – 2 Dec", joined like a list.
-function dateRuns(dates) {
+export function dateRuns(dates) {
   const runs = [];
   for (const d of [...dates].sort()) {
     const last = runs[runs.length - 1];
