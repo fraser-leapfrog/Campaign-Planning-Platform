@@ -218,8 +218,11 @@ function renderBody(d, sel) {
   const completeEnd = partial ? addDays(to, -1) : to;
 
   // Footfall notes: tracking went live inside the range, and full days a tracker recorded nothing.
-  const notes = footfall ? [m.footfallLiveNote(), m.footfallOfflineNote(completeEnd)].filter(Boolean) : [];
-  const trackingNote = notes.map((x) => `<p class="note">${esc(x)}</p>`).join("");
+  // (the go-live line sits under the tiles; the offline line under the impressions chart).
+  const liveNote = footfall ? m.footfallLiveNote() : "";
+  const trackingNote = liveNote ? `<p class="note">${esc(liveNote)}</p>` : "";
+  const offline = footfall ? m.footfallOfflineNote(completeEnd) : "";
+  const offlineNote = offline ? `<p class="note in-card">${esc(offline)}</p>` : "";
   const completeDays = days.filter((x) => x.date <= completeEnd);
   const avgPlays = completeDays.length ? completeDays.reduce((a, x) => a + x.plays, 0) / completeDays.length : null;
   const avgAirtime = completeDays.length ? completeDays.reduce((a, x) => a + x.airtime_s, 0) / completeDays.length : null;
@@ -255,7 +258,7 @@ function renderBody(d, sel) {
         grain === "day" ? "Today so far" : `Part ${grain}`}</span></div>` : "";
   const dailyCards = `<div class="${footfall ? "grid2" : ""}">
       <div class="card"><h2>Plays ${per}</h2><p class="sub">${playsSub}</p><div class="chart" id="ch-plays"></div>${key}</div>
-      ${footfall ? `<div class="card"><h2>Potential impressions ${per}</h2><p class="sub">${impsSub}</p><div class="chart" id="ch-imps"></div>${key}</div>` : ""}
+      ${footfall ? `<div class="card"><h2>Potential impressions ${per}</h2><p class="sub">${impsSub}</p><div class="chart" id="ch-imps"></div>${key}${offlineNote}</div>` : ""}
     </div>`;
   // The hourly pattern covers complete days since footfall tracking went live.
   const hourModel = footfall && completeDays.length ? buildModel({ campaign, screens: d.screens, start: from, end: completeEnd,
