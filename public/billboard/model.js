@@ -256,6 +256,9 @@ const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 86400000);
 // Charts (client page and PDF): long campaigns get fewer, bigger bars: weekly once the campaign runs 3 months or more (judged on the whole
 // campaign, start to end date), monthly at 6 months or more. A monthly campaign stays weekly until it has 3 months
 // of numbers (start to `through`), so its first months aren't just one or two bars.
+// A report with no end date ("ongoing") stores this, so every date comparison still works.
+export const OPEN_END = "9999-12-31";
+
 export function chartGrain(start, end, through) {
   if (end >= addMonths(start, 6) && through >= addMonths(start, 3)) return "month";
   return end >= addMonths(start, 3) ? "week" : "day";

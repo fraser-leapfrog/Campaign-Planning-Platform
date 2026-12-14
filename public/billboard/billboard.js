@@ -4,7 +4,7 @@
 // tab handler calls window.Billboard.show() when the tab is opened.
 
 import { buildModel, fmtInt, fmtHM, niceDate, versusText, reportBasename, summaryCsv, playsCsv, footfallCsv,
-  download } from "./model.js";
+  download, OPEN_END } from "./model.js";
 
 const API = "/api/billboard";
 const LOOKBACK_DAYS = 14;   // the artwork picker also lists what played this long before the start
@@ -113,6 +113,7 @@ function liveProgress(c) {
   const t = today();
   if (t < c.start_date) return `Starts ${niceDate(c.start_date)}`;
   const day = Math.round((toDate(t) - toDate(c.start_date)) / 86400000) + 1;
+  if (c.end_date === OPEN_END) return `Day ${day}`;
   const total = Math.round((toDate(c.end_date) - toDate(c.start_date)) / 86400000) + 1;
   return `Day ${day} of ${total}`;
 }
@@ -186,7 +187,7 @@ function listHtml() {
     return `
     <button type="button" class="bb-item${c.report_status === "completed" && !live ? " done" : ""}" data-act="select" data-id="${c.id}" aria-current="${c.id === state.selected}">
       <div class="bb-item-name">${esc(c.client_name)}</div>
-      <div class="bb-item-meta">${esc(niceDate(c.start_date))} – ${esc(niceDate(c.end_date))}${c.share_of_voice ? ` · ${esc(c.share_of_voice)}` : ""}</div>
+      <div class="bb-item-meta">${esc(niceDate(c.start_date))} – ${c.end_date === OPEN_END ? "ongoing" : esc(niceDate(c.end_date))}${c.share_of_voice ? ` · ${esc(c.share_of_voice)}` : ""}</div>
       <div class="bb-tags">${live ? `<span class="bb-tag live">${esc(liveProgress(c))}</span>` : ""}
         ${c.from_board ? `<span class="bb-tag">From Campaign Board</span>` : ""}
         ${c.report_status !== "completed" && !c.artworks.length && !c.artwork_keywords && !c.navori_playlist ? `<span class="bb-tag warn">Pick artworks</span>` : ""}
@@ -247,12 +248,13 @@ function editorHtml() {
         <span class="field-hint">Shown on the report as “Client | Campaign Ads Report”.</span>
       </div>
       <div class="field">
-        <span class="field-label">Campaign dates</span>
+        <span class="field-label">Campaign dates (optional)</span>
         <div class="date-range">
           <input type="date" data-f="start_date" value="${esc(f.start_date)}" aria-label="Start date" />
           <span class="arrow">→</span>
-          <input type="date" data-f="end_date" value="${esc(f.end_date)}" aria-label="End date (inclusive)" />
+          <input type="date" data-f="end_date" value="${esc(f.end_date === OPEN_END ? "" : f.end_date)}" aria-label="End date (inclusive)" />
         </div>
+        <span class="field-hint">Leave the end blank for an ongoing report: it keeps updating and the client page shows no dates. A blank start counts from today.</span>
       </div>
       <div class="field">
         <span class="field-label">Screens <span class="required-mark">*</span></span>
@@ -357,7 +359,7 @@ function artworkKey() {
   const f = state.form;
   const byId = screenById();
   const players = [...new Set(f.screen_ids.map((i) => byId[i] && byId[i].navori_player_id).filter(Boolean))].sort();
-  const start = addDays(f.start_date, -LOOKBACK_DAYS);
+  const start = addDays(f.start_date || today(), -LOOKBACK_DAYS);
   const end = minDate(f.end_date, today());
   return { players, start, end, key: `${players.join(",")}|${start}|${end}` };
 }
@@ -534,7 +536,8 @@ function renderShare() {
     if (sh.draft === undefined) sh.draft = info.has_password ? "" : makePassword();
     el.innerHTML = `${head(`<span class="bb-pill">Off</span>`)}
       <p class="field-hint" style="margin-top:0">A live results page for the client, locked with a password. It updates about
-        every hour, includes today so far, and stops on the end date (${esc(niceDate(c.end_date))}). It never shows agreed
+        every hour, includes today so far, and ${c.end_date === OPEN_END ? "keeps going until you turn the link off (no end date)"
+        : `stops on the end date (${esc(niceDate(c.end_date))})`}. It never shows agreed
         plays, only “% above agreed”, and only when you're above it.</p>
       ${info.slug ? "" : slugField("Address")}
       ${info.password ? `<p class="field-hint" style="margin:0">Current password: <strong>${esc(info.password)}</strong></p>` : ""}
@@ -1074,7 +1077,7 @@ function onInput(e) {
   if (t.id === "bb-share-slug") { if (state.share) state.share.slugDraft = t.value; return; }
   const k = t.dataset && t.dataset.f;
   if (!k || !state.form || t.type === "checkbox") return;
-  state.form[k] = t.value;
+  state.form[k] = k === "end_date" && !t.value ? OPEN_END : t.value;
   if (k === "start_date" || k === "end_date") loadArtworks();
   if (k === "artwork_keywords") renderArtworks();
   if (k === "navori_playlist") loadPlaylist();

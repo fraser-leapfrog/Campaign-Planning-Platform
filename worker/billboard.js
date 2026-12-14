@@ -22,6 +22,7 @@
 
 import { connect } from "cloudflare:sockets";
 import { json, requireAccess } from "./utils.js";
+import { OPEN_END } from "../public/billboard/model.js";
 
 // --------------------------------------------------------------------------- schema
 const SCHEMA = [
@@ -751,7 +752,10 @@ function campaignFromRow(row) {
 
 function validateCampaign(c) {
   if (!String(c.client_name || "").trim()) throw new ApiError("Client name is required", 400);
-  if (!ISO.test(c.start_date || "") || !ISO.test(c.end_date || "")) throw new ApiError("Start and end dates are required", 400);
+  // Both dates are optional: no start counts from today, no end keeps the report going (OPEN_END).
+  if (!c.start_date) c.start_date = todayLondon();
+  if (!c.end_date) c.end_date = OPEN_END;
+  if (!ISO.test(c.start_date) || !ISO.test(c.end_date)) throw new ApiError("Those dates aren't valid", 400);
   if (c.end_date < c.start_date) throw new ApiError("The end date is before the start date", 400);
   if (!Array.isArray(c.screen_ids) || !c.screen_ids.length) throw new ApiError("Pick at least one screen", 400);
   if (!Array.isArray(c.artworks)) throw new ApiError("Bad artworks list", 400);
@@ -902,7 +906,7 @@ async function syncFromBoard(env) {
   const pairs = [];
   for (const g of fresh) {
     for (const c of existing) {
-      if (c.board_key || !similarName(c.client_name, g.name) || c.start_date > g.end || c.end_date < g.start) continue;
+      if (c.board_key || c.end_date === OPEN_END || !similarName(c.client_name, g.name) || c.start_date > g.end || c.end_date < g.start) continue;
       const lo = c.start_date > g.start ? c.start_date : g.start, hi = c.end_date < g.end ? c.end_date : g.end;
       const all0 = c.start_date < g.start ? c.start_date : g.start, all1 = c.end_date > g.end ? c.end_date : g.end;
       pairs.push({ g, c, score: span(lo, hi) / span(all0, all1) });

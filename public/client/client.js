@@ -2,7 +2,7 @@
 // (GET /client/api/<token>). Uses the same maths as the PDF report (billboard/model.js), served
 // via /client/lib so nothing else in the app is reachable from here.
 
-import { buildModel, fmtInt, fmtHM, niceDate, chartGrain, groupDays, dateRuns } from "./lib/model.js";
+import { buildModel, fmtInt, fmtHM, niceDate, chartGrain, groupDays, dateRuns, OPEN_END } from "./lib/model.js";
 import { columnChart, chartTips } from "./lib/charts.js";
 
 // leapfrogadvertising.com/reports/<slug> (what clients get) or /client/<slug> (The Pond preview).
@@ -101,6 +101,7 @@ function render() {
   $("sign-out").hidden = !!d.open;
   if (d.open) $("foot-plays").innerHTML = "<strong>Plays</strong> and <strong>time on screen</strong> are based on the screen's playback schedule.";
   if ($("sign-out").previousSibling) $("sign-out").previousSibling.textContent = d.open ? "" : " · ";
+  const ongoing = d.end_date === OPEN_END;   // no end date: the top shows no dates or progress bar
   const totalDays = daysBetween(d.start_date, d.end_date) + 1;
   const range = `${niceDate(d.start_date, { year: d.start_date.slice(0, 4) !== d.end_date.slice(0, 4) })} – ${niceDate(d.end_date)}`;
   const pill = d.status === "live" ? `<span class="pill live">Live</span>`
@@ -109,7 +110,7 @@ function render() {
     ? `<div style="margin-top:4px">Updated ${esc(ago(d.fetched_at))}</div>` : ""}`;
 
   const dayNo = Math.min(Math.max(daysBetween(d.start_date, d.today) + 1, 0), totalDays);
-  const progress = d.status === "upcoming"
+  const progress = ongoing ? "" : d.status === "upcoming"
     ? `<div class="progress"><div class="lbl" style="margin-top:0"><span>Starts ${esc(niceDate(d.start_date, { dow: true }))}</span>
         <span>${totalDays} days</span></div></div>`
     : `<div class="progress"><div class="bar"><i style="width:${(100 * dayNo / totalDays).toFixed(1)}%"></i></div>
@@ -121,7 +122,7 @@ function render() {
   const hero = `${views}<section class="hero">
       <p class="eyebrow">${d.status === "complete" ? "Final campaign results" : "Live campaign results"}</p>
       <h1>${esc(d.client_name)}</h1>
-      <p class="dates">${esc(range)}</p>${progress}</section>`;
+      ${ongoing ? "" : `<p class="dates">${esc(range)}</p>`}${progress}</section>`;
   const [fx, fy] = (d.photo_focus || [50, 50]).map(Number);
   const photo = d.has_photo ? `<div class="hero-photo"><img src="${API}/photo?v=${Number(d.photo_v) || 0}" alt="Your campaign on screen"
       loading="lazy" style="object-position:${fx}% ${fy}%"></div>` : "";
@@ -245,7 +246,7 @@ function renderBody(d, sel) {
 
   // Charts are drawn at the card's real width so the labels stay readable on phones.
   // Whole campaign: bar size from the campaign's length. A picked range: from the range's own length.
-  const grain = whole ? chartGrain(d.start_date, d.end_date, d.through) : chartGrain(from, to, to);
+  const grain = whole ? chartGrain(d.start_date, d.end_date === OPEN_END ? d.through : d.end_date, d.through) : chartGrain(from, to, to);
   const bars = grain === "day"
     ? days.map((x, i) => ({ label: niceDate(x.date, { year: false }), plays: x.plays, impressions: x.impressions || 0,
         part: partial && i === days.length - 1 }))
