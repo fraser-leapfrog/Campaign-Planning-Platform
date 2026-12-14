@@ -313,7 +313,7 @@ function renderBody(d, sel) {
       <div class="table-wrap"><table>
       <thead><tr><th>Ad</th><th>Status</th><th class="n">Plays</th><th class="n">Time on screen</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td class="name">${esc(r.name)}${r.kind ? `<span class="small">${esc(r.kind)}${r.seconds ? ` · ${r.seconds}s` : ""}</span>` : ""}</td>
-        <td>${r.now ? (r.plays ? "In the playlist" : "In the playlist, not played yet in these dates") : "History"}</td>
+        <td>${r.now ? (r.plays ? "Live" : "Live, not played yet in these dates") : "History"}</td>
         <td class="n">${fmtInt(r.plays)}</td><td class="n">${fmtHM(r.airtime_s)}</td></tr>`).join("")}
       </tbody></table></div></div>`;
   })() : "";
