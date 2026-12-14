@@ -167,6 +167,8 @@ async function buildSnapshot(env, row) {
       airtime_s: Math.round(p.airtime_s) })),
     footfall: campaign.include_footfall
       ? raw.footfall.map((f) => ({ device: sensorIds.get(f.device), date: f.date, hours: f.hours })) : [],
+    // Navori playlist reports: the ads in it now (names, type, length), for the client page's playlist table.
+    playlist: raw.playlist ? { name: raw.playlist.name, items: raw.playlist.items, seen: raw.playlist.seen } : null,
   };
 }
 

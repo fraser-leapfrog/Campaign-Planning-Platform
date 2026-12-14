@@ -25,6 +25,8 @@ const state = {
   art: { key: null, list: [], loading: false, error: null }, filter: "",
   data: null,              // { id, updated_at, through, raw, model }
   sources: null, sourcesLoading: false,
+  playlists: { list: null, loading: false, error: null },   // Navori playlists for the report form
+  playlist: null,          // { name, loading, items, error }: what's in the form's playlist now
   share: null,             // { id, loading, busy, info, error, password (just set, shown once), editing }
 };
 
@@ -123,11 +125,11 @@ const savedCampaign = () => state.campaigns.find((c) => c.id === state.form.id);
 
 function blankForm() {
   return { id: null, client_name: "", start_date: today(), end_date: addDays(today(), 27), screen_ids: [], artworks: [],
-    artwork_keywords: "", share_of_voice: "1/6", include_footfall: true, include_extra_pages: true, split_by_screen: false, show_agreed: true, show_agreed_line: true, notes: "", social_client: "",
+    artwork_keywords: "", navori_playlist: "", share_of_voice: "1/6", include_footfall: true, include_extra_pages: true, split_by_screen: false, show_agreed: true, show_agreed_line: true, notes: "", social_client: "",
     has_photo: false };
 }
 
-const FIELDS = ["client_name", "start_date", "end_date", "screen_ids", "artworks", "artwork_keywords", "share_of_voice", "include_footfall", "social_client",
+const FIELDS = ["client_name", "start_date", "end_date", "screen_ids", "artworks", "artwork_keywords", "navori_playlist", "share_of_voice", "include_footfall", "social_client",
   "include_extra_pages", "split_by_screen", "show_agreed", "show_agreed_line", "notes"];
 function isDirty() {
   const saved = savedCampaign();
@@ -155,6 +157,7 @@ function select(id) {
   state.share = c ? { id: c.id, loading: true } : null;
   renderReports();
   loadArtworks();
+  loadPlaylist();
   if (c) state.share.ready = loadShare(c.id);
   if (c && c.has_photo) {
     api(`/campaigns/${c.id}/photo`).then((r) => {
@@ -186,7 +189,8 @@ function listHtml() {
       <div class="bb-item-meta">${esc(niceDate(c.start_date))} – ${esc(niceDate(c.end_date))}${c.share_of_voice ? ` · ${esc(c.share_of_voice)}` : ""}</div>
       <div class="bb-tags">${live ? `<span class="bb-tag live">${esc(liveProgress(c))}</span>` : ""}
         ${c.from_board ? `<span class="bb-tag">From Campaign Board</span>` : ""}
-        ${c.report_status !== "completed" && !c.artworks.length && !c.artwork_keywords ? `<span class="bb-tag warn">Pick artworks</span>` : ""}
+        ${c.report_status !== "completed" && !c.artworks.length && !c.artwork_keywords && !c.navori_playlist ? `<span class="bb-tag warn">Pick artworks</span>` : ""}
+        ${c.navori_playlist ? `<span class="bb-tag">Playlist: ${esc(c.navori_playlist)}</span>` : ""}
         ${c.share_enabled && !live ? `<span class="bb-tag live">Client link on</span>` : ""}
         ${!live && c.report_status !== "completed" && c.end_date >= today() ? `<span class="bb-tag">Still running</span>` : ""}</div>
     </button>`;
@@ -286,6 +290,11 @@ function editorHtml() {
         <label class="field-label" for="bb-keywords">Also count artwork whose name contains</label>
         <input type="text" id="bb-keywords" data-f="artwork_keywords" value="${esc(f.artwork_keywords || "")}" placeholder="e.g. Cariad" autocomplete="off" />
         <span class="field-hint">Comma-separated, 3+ letters each. Any artwork with one of these in its file name counts, including artwork uploaded later. Handy when you set the report up before launch.</span>
+      </div>
+      <div class="field">
+        <label class="field-label" for="bb-playlist">Navori playlist (optional)</label>
+        <select id="bb-playlist" data-f="navori_playlist">${playlistOptions(f.navori_playlist)}</select>
+        <span class="field-hint" id="bb-playlist-hint">${playlistHint()}</span>
       </div>
       ${(state.socialClients || []).length ? `<div class="field">
         <label class="field-label" for="bb-social">Paid social (optional)</label>
@@ -387,19 +396,78 @@ function renderArtworks() {
   const rows = visibleArtworks();
   const kw = keywordList();
   const byKeyword = (name) => kw.some((k) => name.toLowerCase().includes(k));
+  const inPlaylist = playlistNames();
   el.innerHTML = rows.length ? rows.map((a) => `
     <label class="bb-art-row${a.plays === null ? " missing" : ""}">
       <input type="checkbox" data-art="${esc(a.artwork)}" ${f.artworks.includes(a.artwork) ? "checked" : ""}/>
-      <span class="name">${esc(a.artwork)}${byKeyword(a.artwork) ? ` <span class="bb-tag live">counted by keyword</span>` : ""}</span>
+      <span class="name">${esc(a.artwork)}${inPlaylist.has(a.artwork) ? ` <span class="bb-tag live">in playlist</span>` : byKeyword(a.artwork) ? ` <span class="bb-tag live">counted by keyword</span>` : ""}</span>
       <span class="plays">${a.plays === null ? "no plays found" : `${fmtInt(a.plays)} plays`}</span>
     </label>`).join("")
     : `<div class="bb-empty">${state.art.loading ? "Loading artwork names from Navori…"
       : state.art.error ? esc(state.art.error) : !players.length ? "Pick screens first to see which artworks played on them."
       : state.filter ? "Nothing matches that filter." : "No plays found on these screens in this period."}</div>`;
-  $("bb-art-label").innerHTML = `Artworks <span class="required-mark">*</span> <span class="field-hint">(${f.artworks.length} selected${kw.length ? ", plus keyword matches" : ""})</span>`;
+  $("bb-art-label").innerHTML = `Artworks <span class="required-mark">*</span> <span class="field-hint">(${f.artworks.length} selected${kw.length ? ", plus keyword matches" : ""}${f.navori_playlist ? ", plus the playlist's ads" : ""})</span>`;
   $("bb-art-hint").textContent = players.length
     ? `Artworks that played on the selected screens between ${niceDate(start)} and ${niceDate(end)}, most played first. Navori identifies artwork by file name, so tick every version used in this campaign.`
     : "";
+}
+
+// ---- Navori playlist (worker/billboard.js /playlists): every ad in it counts, including ads added later.
+const plKey = (n) => String(n || "").toLowerCase().replace(/[\u2018\u2019`]/g, "'").replace(/\s+/g, " ").trim();
+
+function playlistOptions(current) {
+  const list = state.playlists.list || [];
+  const known = list.some((p) => plKey(p.name) === plKey(current));
+  return `<option value="">None</option>` +
+    (current && !known ? `<option value="${esc(current)}" selected>${esc(current)}${state.playlists.loading ? "" : " (not found in Navori)"}</option>` : "") +
+    list.map((p) => `<option value="${esc(p.name)}" ${plKey(p.name) === plKey(current) ? "selected" : ""}>${esc(p.name)} (${esc(p.group)})</option>`).join("");
+}
+
+function playlistHint() {
+  const f = state.form;
+  if (state.playlists.error) return `Couldn't load playlists from Navori: ${esc(state.playlists.error)}`;
+  if (!f.navori_playlist) return "Pick one to count every ad in that playlist automatically, including ads added to it later. Ads already in it keep counting after they're taken out.";
+  const pl = state.playlist;
+  if (!pl || pl.loading) return "Reading the playlist from Navori…";
+  if (pl.error) return `Couldn't read the playlist: ${esc(pl.error)}`;
+  if (!pl.items) return "Navori has no playlist with this name.";
+  return `${pl.items.length} ad${pl.items.length === 1 ? "" : "s"} in it now, all counted (tagged below when they've played). Ads added later are counted automatically.`;
+}
+
+async function loadPlaylists() {
+  if (state.playlists.list || state.playlists.loading) return;
+  state.playlists.loading = true;
+  try { state.playlists.list = await api("/playlists"); } catch (e) { state.playlists.error = e.message; }
+  state.playlists.loading = false;
+  const sel = $("bb-playlist");
+  if (sel && state.form) sel.innerHTML = playlistOptions(state.form.navori_playlist);
+  if ($("bb-playlist-hint")) $("bb-playlist-hint").innerHTML = playlistHint();
+}
+
+async function loadPlaylist() {
+  loadPlaylists();
+  const name = state.form && state.form.navori_playlist;
+  if (!name) { state.playlist = null; renderArtworks(); return; }
+  if (state.playlist && state.playlist.name === name && !state.playlist.error) return;
+  const pl = state.playlist = { name, loading: true };
+  if ($("bb-playlist-hint")) $("bb-playlist-hint").innerHTML = playlistHint();
+  try {
+    const r = await api(`/playlists?name=${encodeURIComponent(name)}`);
+    Object.assign(pl, { loading: false, items: r.items });
+  } catch (e) { Object.assign(pl, { loading: false, error: e.message }); }
+  if (state.playlist !== pl) return;
+  if ($("bb-playlist-hint")) $("bb-playlist-hint").innerHTML = playlistHint();
+  renderArtworks();
+}
+
+// Ads counted through the playlist: in it now, or seen in it before (saved on the report).
+function playlistNames() {
+  const f = state.form;
+  if (!f || !f.navori_playlist) return new Set();
+  const saved = savedCampaign();
+  const seen = saved && plKey(saved.navori_playlist) === plKey(f.navori_playlist) ? saved.playlist_artworks || [] : [];
+  const now = state.playlist && state.playlist.name === f.navori_playlist && state.playlist.items ? state.playlist.items.map((i) => i.name) : [];
+  return new Set([...seen, ...now]);
 }
 
 // Same rule as the server (worker/billboard.js artworkKeywords).
@@ -1009,6 +1077,7 @@ function onInput(e) {
   state.form[k] = t.value;
   if (k === "start_date" || k === "end_date") loadArtworks();
   if (k === "artwork_keywords") renderArtworks();
+  if (k === "navori_playlist") loadPlaylist();
   updateSaveState();
 }
 

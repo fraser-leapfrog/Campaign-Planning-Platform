@@ -109,6 +109,10 @@ const ADDED_CAMPAIGN_COLUMNS = [
   ["board_ids", "TEXT NOT NULL DEFAULT '[]'"],          // all board rows (a 1/6 booking is 3 rows)
   ["demo_mode", "INTEGER NOT NULL DEFAULT 0"],          // showcase link: modelled plays, live footfall, no password (set in D1 by hand)
   ["social_client", "TEXT"],                            // Paid Socials client (worker/client-dash.js): a "Paid social" tab on the client link
+  // Navori playlist (by name, e.g. "WMC's Playlist"): every ad in it counts, including ads added later.
+  ["navori_playlist", "TEXT NOT NULL DEFAULT ''"],
+  // Every ad name seen in that playlist so far, so an ad taken out of the playlist keeps its plays on the report.
+  ["playlist_artworks", "TEXT NOT NULL DEFAULT '[]'"],
 ];
 
 // Campaign Board bookings become report to-dos as soon as they're on the board (so the live client dashboard
@@ -315,6 +319,43 @@ class Navori {
 
   async players() {
     return (await this.call("GetPlayers", { Filter: "*" })).PlayerList || [];
+  }
+
+  // Playlists live in a group (WMC, Quadrant...). GetPlaylists with no GroupId returns nothing.
+  async playlists() {
+    const groups = (await this.call("GetGroups", { Filter: "*" })).GroupList || [];
+    const out = [];
+    for (const g of groups) {
+      // Navori's shared parent groups (SAAS, Europe, United Kingdom) answer NOT_AUTHORIZED: skip them. No re-login
+      // retry here (GetGroups just proved the login works), or each of those groups would cost a fresh login.
+      let list;
+      try {
+        list = (await this.call("GetPlaylists", { GroupId: g.Id, Filter: "*" }, true, false)).PlaylistList || [];
+      } catch (e) {
+        if (/NOT_AUTHORI/i.test(e.message)) continue;
+        throw e;
+      }
+      for (const p of list) {
+        out.push({ id: p.Id, name: String(p.Name || "").trim(), group_id: g.Id, group: String(g.Name || "").trim() });
+      }
+    }
+    return out;
+  }
+
+  // The ads in a playlist, in loop order. Contents only carry a media id; names come from the group's media library.
+  async playlistItems(playlist) {
+    const contents = (await this.call("GetPlaylistContents", { PlaylistId: playlist.id })).PlaylistContentList || [];
+    const medias = (await this.call("GetMedias", { GroupId: playlist.group_id, Filter: "*" })).MediaList || [];
+    const byId = new Map(medias.map((x) => [x.Id, x]));
+    const items = new Map();   // name -> item (an ad can sit in the loop more than once)
+    for (const c of [...contents].sort((a, b) => a.Index - b.Index)) {
+      const media = byId.get(c.ContentId);
+      if (!media || !media.Name) continue;   // templates etc. have no media row
+      const it = items.get(media.Name) || { name: media.Name, type: media.Type || c.Type || "", seconds: Math.round(Number(media.Duration || 0) / 1000), slots: 0 };
+      it.slots += 1;
+      items.set(media.Name, it);
+    }
+    return [...items.values()];
   }
 
   // One row per player/content/day. Dates inclusive. See the quirks at the top of the file.
@@ -570,7 +611,28 @@ async function fetchCampaignData(env, campaign, screens, through) {
   // Keywords count any artwork whose name contains them (case-insensitive), so creatives uploaded
   // after the report was set up (e.g. before launch) are included automatically.
   const keywords = campaign.skip_plays ? [] : artworkKeywords(campaign);
-  const counts = (name) => wanted.has(name) || keywords.some((k) => String(name || "").toLowerCase().includes(k));
+  // Navori playlist: what's in it now, plus every ad seen in it before (kept on the campaign row).
+  let playlist = null;
+  const fromPlaylist = new Set(campaign.skip_plays ? [] : campaign.playlist_artworks || []);
+  if (!campaign.skip_plays && campaign.navori_playlist) {
+    try {
+      playlist = await playlistNow(navori, campaign.navori_playlist);
+      if (!playlist) {
+        warnings.push(`Navori has no playlist called '${campaign.navori_playlist}', so only ads already seen in it are counted.`);
+      } else {
+        const before = fromPlaylist.size;
+        for (const it of playlist.items) fromPlaylist.add(it.name);
+        if (campaign.id && fromPlaylist.size > before) {
+          // Not updated_at: that would make the client link refresh again straight away.
+          await env.DB.prepare("UPDATE billboard_campaigns SET playlist_artworks=? WHERE id=?")
+            .bind(JSON.stringify([...fromPlaylist].sort()), campaign.id).run();
+        }
+      }
+    } catch (e) {
+      warnings.push(`Couldn't read the playlist '${campaign.navori_playlist}' from Navori (${e.message}), so only ads already seen in it are counted.`);
+    }
+  }
+  const counts = (name) => wanted.has(name) || fromPlaylist.has(name) || keywords.some((k) => String(name || "").toLowerCase().includes(k));
   const start = campaign.start_date;
 
   // ---- plays (Navori), per screen, in <=31-day chunks
@@ -649,7 +711,19 @@ async function fetchCampaignData(env, campaign, screens, through) {
         "so they're left out of the agreed-vs-delivered comparison.");
     }
   }
-  return { plays, footfall, warnings };
+  return {
+    plays, footfall, warnings,
+    // For the client page: the ads in the playlist now (null when the report doesn't follow a playlist).
+    playlist: campaign.navori_playlist ? { name: playlist ? playlist.name : campaign.navori_playlist,
+      items: playlist ? playlist.items : null, seen: [...fromPlaylist].sort() } : null,
+  };
+}
+
+// Find a playlist by name (case, spaces and curly apostrophes ignored) and read what's in it. null if there isn't one.
+const playlistKey = (name) => String(name || "").toLowerCase().replace(/[\u2018\u2019`]/g, "'").replace(/\s+/g, " ").trim();
+async function playlistNow(navori, name) {
+  const p = (await navori.playlists()).find((x) => playlistKey(x.name) === playlistKey(name));
+  return p ? { ...p, items: await navori.playlistItems(p) } : null;
 }
 
 // "Cariad, mortgage" -> ["cariad", "mortgage"]. At least 3 characters each, so a stray letter can't match everything.
@@ -666,6 +740,7 @@ function campaignFromRow(row) {
   const { share_password, share_password_plain, ...r } = row;   // client passwords only go out via the share panel (worker/share.js)
   return {
     ...r, share_enabled: !!r.share_enabled, artwork_keywords: r.artwork_keywords || "", screen_ids: JSON.parse(r.screen_ids || "[]"), artworks: JSON.parse(r.artworks || "[]"),
+    navori_playlist: r.navori_playlist || "", playlist_artworks: JSON.parse(r.playlist_artworks || "[]"),
     include_footfall: !!r.include_footfall, include_extra_pages: !!r.include_extra_pages,
     show_agreed_line: r.show_agreed_line === undefined ? true : !!r.show_agreed_line,
     show_agreed: r.show_agreed === undefined ? true : !!r.show_agreed,
@@ -680,8 +755,9 @@ function validateCampaign(c) {
   if (c.end_date < c.start_date) throw new ApiError("The end date is before the start date", 400);
   if (!Array.isArray(c.screen_ids) || !c.screen_ids.length) throw new ApiError("Pick at least one screen", 400);
   if (!Array.isArray(c.artworks)) throw new ApiError("Bad artworks list", 400);
-  if (!c.artworks.length && !artworkKeywords(c).length) {
-    throw new ApiError("Tick at least one artwork, or add a name keyword (3+ letters) so new artwork is counted automatically", 400);
+  if (String(c.navori_playlist || "").length > 200) throw new ApiError("Playlist name is too long", 400);
+  if (!c.artworks.length && !artworkKeywords(c).length && !String(c.navori_playlist || "").trim()) {
+    throw new ApiError("Tick at least one artwork, add a name keyword (3+ letters) or pick a Navori playlist, so the report knows which ads to count", 400);
   }
   if (!["1/6", "1/18", ""].includes(c.share_of_voice)) throw new ApiError("Unknown package", 400);
   if (c.social_client && !/^[a-z0-9-]{1,40}$/.test(c.social_client)) throw new ApiError("Unknown paid social client", 400);
@@ -967,12 +1043,12 @@ async function route(request, env, path, email) {
     const r = await env.DB.prepare(
       `INSERT INTO billboard_campaigns (client_name, start_date, end_date, screen_ids, artworks, share_of_voice,
          include_footfall, include_extra_pages, show_agreed_line, show_agreed, split_by_screen, artwork_keywords, notes,
-         social_client, created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).bind(
+         social_client, navori_playlist, created_by, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).bind(
       c.client_name.trim(), c.start_date, c.end_date, JSON.stringify(c.screen_ids.map(Number)),
       JSON.stringify([...new Set(c.artworks)]), c.share_of_voice, c.include_footfall ? 1 : 0,
       c.include_extra_pages ? 1 : 0, c.show_agreed_line === false ? 0 : 1, c.show_agreed === false ? 0 : 1,
-      c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), c.social_client || null, email, now, now).first();
+      c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), c.social_client || null, String(c.navori_playlist || "").trim(), email, now, now).first();
     return json(campaignFromRow(r), 201);
   }
   if ((match = path.match(/^\/campaigns\/(\d+)$/))) {
@@ -982,12 +1058,14 @@ async function route(request, env, path, email) {
       validateCampaign(c);
       const r = await env.DB.prepare(
         `UPDATE billboard_campaigns SET client_name=?, start_date=?, end_date=?, screen_ids=?, artworks=?,
-           share_of_voice=?, include_footfall=?, include_extra_pages=?, show_agreed_line=?, show_agreed=?, split_by_screen=?, artwork_keywords=?, notes=?, social_client=?, updated_at=?
+           share_of_voice=?, include_footfall=?, include_extra_pages=?, show_agreed_line=?, show_agreed=?, split_by_screen=?, artwork_keywords=?, notes=?, social_client=?,
+           playlist_artworks = CASE WHEN navori_playlist = ? THEN playlist_artworks ELSE '[]' END, navori_playlist=?, updated_at=?
            WHERE id=? RETURNING *`).bind(
         c.client_name.trim(), c.start_date, c.end_date, JSON.stringify(c.screen_ids.map(Number)),
         JSON.stringify([...new Set(c.artworks)]), c.share_of_voice, c.include_footfall ? 1 : 0,
         c.include_extra_pages ? 1 : 0, c.show_agreed_line === false ? 0 : 1, c.show_agreed === false ? 0 : 1,
-        c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), c.social_client || null, new Date().toISOString(), id).first();
+        c.split_by_screen ? 1 : 0, String(c.artwork_keywords || "").trim(), String(c.notes || ""), c.social_client || null,
+        String(c.navori_playlist || "").trim(), String(c.navori_playlist || "").trim(), new Date().toISOString(), id).first();
       if (!r) throw new ApiError("Campaign not found", 404);
       return json(campaignFromRow(r));
     }
@@ -1091,6 +1169,17 @@ async function route(request, env, path, email) {
       }
     } catch (e) { out.errors.push(e.message); }
     return json(out);
+  }
+
+  // ---- Navori playlists for the report form; ?name= also returns what's in that one now
+  if (path === "/playlists" && m === "GET") {
+    const navori = new Navori(env);
+    const name = url.searchParams.get("name");
+    if (name) {
+      const p = await playlistNow(navori, name);
+      return json(p || { name, items: null });
+    }
+    return json((await navori.playlists()).sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)));
   }
 
   // ---- artwork picker: what actually played on these players in this range

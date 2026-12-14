@@ -297,7 +297,28 @@ function renderBody(d, sel) {
       ${artRows.map((r) => `<tr><td class="name">${esc(r.artwork)}</td><td class="n">${fmtInt(r.plays)}</td><td class="n">${fmtHM(r.airtime_s)}</td></tr>`).join("")}
       </tbody></table></div></div>` : "";
 
-  $("range-body").innerHTML = `<div class="tiles">${tiles.join("")}</div>${trackingNote}${dailyCards}${hourlyCard}${screenTable}${artTable}`;
+  // Navori playlist reports: every ad in the playlist now (incl. ones that haven't played yet), then any taken out.
+  const pl = d.playlist;
+  const plTable = pl ? (() => {
+    const now = pl.items || [];
+    const nowNames = new Set(now.map((i) => i.name));
+    const rows = [
+      ...now.map((i) => ({ name: i.name, now: true, kind: i.type === "Video" ? "Video" : "Still", seconds: i.seconds,
+        plays: (art.get(i.name) || {}).plays || 0, airtime_s: (art.get(i.name) || {}).airtime_s || 0 })),
+      ...artRows.filter((r) => !nowNames.has(r.artwork)).map((r) => ({ name: r.artwork, now: false, plays: r.plays, airtime_s: r.airtime_s })),
+    ];
+    if (!rows.length) return "";
+    return `<div class="card"><h2>Ads in ${esc(pl.name)}</h2>
+      <p class="sub">${pl.items ? `${now.length} ad${now.length === 1 ? "" : "s"} in the playlist now, in loop order. New ads appear here as soon as they're added.` : "Every ad that has been in the playlist"}</p>
+      <div class="table-wrap"><table>
+      <thead><tr><th>Ad</th><th>Status</th><th class="n">Plays</th><th class="n">Time on screen</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td class="name">${esc(r.name)}${r.kind ? `<span class="small">${esc(r.kind)}${r.seconds ? ` · ${r.seconds}s` : ""}</span>` : ""}</td>
+        <td>${r.now ? (r.plays ? "In the playlist" : "In the playlist, not played yet in these dates") : "Taken out of the playlist"}</td>
+        <td class="n">${fmtInt(r.plays)}</td><td class="n">${fmtHM(r.airtime_s)}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+  })() : "";
+
+  $("range-body").innerHTML = `<div class="tiles">${tiles.join("")}</div>${trackingNote}${dailyCards}${hourlyCard}${screenTable}${pl ? plTable : artTable}`;
 
   drawCharts = () => {
     const labels = bars.map((b) => b.label);
