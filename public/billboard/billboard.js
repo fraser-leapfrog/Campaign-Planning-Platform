@@ -469,6 +469,7 @@ function renderShare() {
         every hour, includes today so far, and stops on the end date (${esc(niceDate(c.end_date))}). It never shows agreed
         plays, only “% above agreed”, and only when you're above it.</p>
       ${info.slug ? "" : slugField("Address")}
+      ${info.password ? `<p class="field-hint" style="margin:0">Current password: <strong>${esc(info.password)}</strong></p>` : ""}
       ${pwField(info.has_password ? "New password (optional: leave blank to keep the current one)" : "Password for the client")}
       <div class="bb-actions"><button type="button" class="btn btn-primary" data-act="share-on" ${busy}>${info.path ? "Turn the link back on" : "Create client link"}</button>
         ${msg}</div>`;
@@ -490,9 +491,11 @@ function renderShare() {
       <div class="bb-actions"><button type="button" class="btn btn-primary" data-act="share-slug-save" ${busy}>Save address</button>
         <button type="button" class="btn btn-ghost" data-act="share-slug-cancel" ${busy}>Cancel</button>${msg}</div>
       <p class="field-hint">The old address stops working straight away, so send the client the new one.</p>` : ""}
-    ${sh.password ? `<div class="bb-share-new">Password: <strong>${esc(sh.password)}</strong>
-        <button type="button" class="btn btn-ghost" data-act="share-copy-both">Copy link and password</button>
-        <span class="field-hint">Shown once. Only a scrambled copy is stored, so set a new password if it gets lost.</span></div>` : ""}
+    ${sh.password || info.password ? `<div class="bb-share-new">Password: <strong>${esc(sh.password || info.password)}</strong>
+        <button type="button" class="btn btn-ghost" data-act="share-copy-pw">Copy password</button>
+        <button type="button" class="btn btn-ghost" data-act="share-copy-both">Copy link and password</button></div>`
+      : info.has_password ? `<p class="field-hint">This password was set before The Pond kept a readable copy, so it can't be shown.
+        Use Change password to set one you can see here (the client will need the new one).</p>` : ""}
     <p class="field-hint">${status}</p>
     ${info.error ? `<p class="bb-msg error">The last update failed (${esc(agoText(info.attempted_at))}): ${esc(info.error)}. The client still sees the previous numbers.</p>` : ""}
     ${sh.editingSlug ? "" : sh.editing ? `${pwField("New password")}
@@ -586,8 +589,9 @@ function onShareClick(act) {
       break;
     }
     case "share-copy": copyText(shareUrl(sh.info), "Link copied."); break;
+    case "share-copy-pw": copyText(sh.password || sh.info.password, "Password copied."); break;
     case "share-copy-both":
-      copyText(`Your live campaign results: ${shareUrl(sh.info)}\nPassword: ${sh.password}`, "Link and password copied.");
+      copyText(`Your live campaign results: ${shareUrl(sh.info)}\nPassword: ${sh.password || sh.info.password}`, "Link and password copied.");
       break;
     default: break;
   }

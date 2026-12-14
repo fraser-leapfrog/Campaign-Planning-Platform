@@ -99,6 +99,7 @@ const ADDED_CAMPAIGN_COLUMNS = [
   // Client share link (worker/share.js): random token in the URL + PBKDF2 password hash.
   ["share_token", "TEXT"],
   ["share_password", "TEXT"],
+  ["share_password_plain", "TEXT"],                     // readable copy so the team can see it in The Pond (never sent to clients)
   ["share_enabled", "INTEGER NOT NULL DEFAULT 0"],
   ["share_updated_at", "TEXT"],
   ["report_status", "TEXT NOT NULL DEFAULT 'to_do'"],   // 'to_do' | 'completed'
@@ -662,7 +663,7 @@ function screenFromRow(r) {
 }
 
 function campaignFromRow(row) {
-  const { share_password, ...r } = row;   // the client password hash never leaves the server
+  const { share_password, share_password_plain, ...r } = row;   // client passwords only go out via the share panel (worker/share.js)
   return {
     ...r, share_enabled: !!r.share_enabled, artwork_keywords: r.artwork_keywords || "", screen_ids: JSON.parse(r.screen_ids || "[]"), artworks: JSON.parse(r.artworks || "[]"),
     include_footfall: !!r.include_footfall, include_extra_pages: !!r.include_extra_pages,

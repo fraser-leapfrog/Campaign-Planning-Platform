@@ -248,9 +248,12 @@ export async function handleShareAdmin(request, env, pathname) {
       }
       if (await slugTakenByDashboard(env, token)) throw new HttpError("A client dashboard already uses that address. Try a different one.", 409);
       const hash = password ? await hashPassword(password) : row.share_password;
+      // Fraser wants the team to see and copy each client's password here, so a readable copy is kept next to the
+      // hash the sign-in checks (as Paid Socials dashboards do). Only this Access-protected route returns it.
+      const plain = password || row.share_password_plain || null;
       try {
-        await env.DB.prepare(`UPDATE billboard_campaigns SET share_token=?, share_password=?, share_enabled=?, share_updated_at=?
-          WHERE id=?`).bind(token, hash, b.enabled ? 1 : 0, new Date().toISOString(), id).run();
+        await env.DB.prepare(`UPDATE billboard_campaigns SET share_token=?, share_password=?, share_password_plain=?, share_enabled=?, share_updated_at=?
+          WHERE id=?`).bind(token, hash, plain, b.enabled ? 1 : 0, new Date().toISOString(), id).run();
       } catch (e) {
         if (String(e).includes("UNIQUE")) throw new HttpError("Another report already uses that address. Try a different one.", 409);
         throw e;
@@ -271,6 +274,7 @@ async function shareStatus(env, row) {
     .bind(row.id).first();
   return {
     enabled: !!row.share_enabled, has_password: !!row.share_password,
+    password: row.share_password_plain || null,   // null for a password set before copies were kept
     slug: row.share_token || null,
     path: row.share_token ? `/client/${row.share_token}` : null,               // preview on The Pond
     public_url: row.share_token ? `${PUBLIC_BASE}/${row.share_token}` : null,  // what the client gets
