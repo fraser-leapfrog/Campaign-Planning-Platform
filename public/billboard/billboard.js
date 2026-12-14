@@ -254,7 +254,7 @@ function editorHtml() {
           <span class="arrow">→</span>
           <input type="date" data-f="end_date" value="${esc(f.end_date === OPEN_END ? "" : f.end_date)}" aria-label="End date (inclusive)" />
         </div>
-        <span class="field-hint">Leave the end blank for an ongoing report: it keeps updating and the client page shows no dates. A blank start counts from today.</span>
+        <span class="field-hint">Leave the end blank for an ongoing report: it keeps updating and the client page shows no dates. A blank start counts from today on a new report, and keeps the current start on a saved one.</span>
       </div>
       <div class="field">
         <span class="field-label">Screens <span class="required-mark">*</span></span>

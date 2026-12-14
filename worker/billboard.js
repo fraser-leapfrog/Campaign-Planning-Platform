@@ -750,10 +750,11 @@ function campaignFromRow(row) {
   };
 }
 
-function validateCampaign(c) {
+function validateCampaign(c, savedStart = null) {
   if (!String(c.client_name || "").trim()) throw new ApiError("Client name is required", 400);
-  // Both dates are optional: no start counts from today, no end keeps the report going (OPEN_END).
-  if (!c.start_date) c.start_date = todayLondon();
+  // Both dates are optional. No end keeps the report going (OPEN_END). No start: a saved report keeps the start it
+  // has (clearing it must never throw away the history before today); a new one counts from today.
+  if (!c.start_date) c.start_date = savedStart || todayLondon();
   if (!c.end_date) c.end_date = OPEN_END;
   if (!ISO.test(c.start_date) || !ISO.test(c.end_date)) throw new ApiError("Those dates aren't valid", 400);
   if (c.end_date < c.start_date) throw new ApiError("The end date is before the start date", 400);
@@ -1059,7 +1060,8 @@ async function route(request, env, path, email) {
     const id = Number(match[1]);
     if (m === "PATCH") {
       const c = await body();
-      validateCampaign(c);
+      const saved = await env.DB.prepare("SELECT start_date FROM billboard_campaigns WHERE id=?").bind(id).first();
+      validateCampaign(c, saved && saved.start_date);
       const r = await env.DB.prepare(
         `UPDATE billboard_campaigns SET client_name=?, start_date=?, end_date=?, screen_ids=?, artworks=?,
            share_of_voice=?, include_footfall=?, include_extra_pages=?, show_agreed_line=?, show_agreed=?, split_by_screen=?, artwork_keywords=?, notes=?, social_client=?,
