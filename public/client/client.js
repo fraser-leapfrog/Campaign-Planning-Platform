@@ -3,7 +3,7 @@
 // via /client/lib so nothing else in the app is reachable from here.
 
 import { buildModel, fmtInt, fmtHM, niceDate, chartGrain, groupDays, dateRuns } from "./lib/model.js";
-import { columnChart } from "./lib/charts.js";
+import { columnChart, chartTips } from "./lib/charts.js";
 
 // leapfrogadvertising.com/reports/<slug> (what clients get) or /client/<slug> (The Pond preview).
 const [, base, token] = location.pathname.match(/^\/(reports|client)\/([\w-]{4,64})$/) || [];
@@ -323,24 +323,33 @@ function renderBody(d, sel) {
   drawCharts = () => {
     const labels = bars.map((b) => b.label);
     const partBars = bars.flatMap((b, i) => (b.part ? [i] : []));
-    const draw = (id, values, title) => {
+    // Hover text for each bar: when it is ("Week from 1 Dec"), the number, and a note if the bar isn't complete.
+    const when = (b) => grain === "week" ? `Week from ${b.label}` : b.label;
+    const partNote = grain === "day" ? "today so far" : `part ${grain}`;
+    const tipsFor = (values, unit) => bars.map((b, i) =>
+      `<span>${esc(when(b))}${b.part ? ` · ${partNote}` : ""}</span><strong>${fmtInt(values[i])}</strong> ${unit}`);
+    const draw = (id, values, title, unit) => {
       const el = $(id);
       if (!el) return;
       const width = Math.max(260, Math.round(el.clientWidth));
       const axisFont = width < 420 ? 11 : 12;
       const labelEvery = Math.max(1, Math.ceil(values.length / Math.max(3, Math.floor(width / (grain === "month" ? 48 : 70)))));   // month names are short
       el.innerHTML = columnChart(labels, values, { width, height: width < 420 ? 220 : 250, labelEvery, axisFont, title,
-        partialIndex: partBars });
+        partialIndex: partBars, tips: tipsFor(values, unit) });
+      chartTips(el);
     };
-    draw("ch-plays", bars.map((b) => b.plays), `Plays ${per}`);
-    if (footfall) draw("ch-imps", bars.map((b) => b.impressions), `Potential impressions ${per}`);
+    draw("ch-plays", bars.map((b) => b.plays), `Plays ${per}`, "plays");
+    if (footfall) draw("ch-imps", bars.map((b) => b.impressions), `Potential impressions ${per}`, "potential impressions");
     const hoursEl = $("ch-hours");
     if (hoursEl) {
       const hourly = hourModel.hourlyProfile();
       const width = Math.max(260, Math.round(hoursEl.clientWidth));
       hoursEl.innerHTML = columnChart(hourly.map((h) => String(h.hour).padStart(2, "0")), hourly.map((h) => h.avg),
         { width, height: width < 420 ? 220 : 250, labelEvery: width < 520 ? 4 : 2, axisFont: width < 420 ? 11 : 12,
-          title: "Average potential impressions per hour" });
+          title: "Average potential impressions per hour",
+          tips: hourly.map((h) => `<span>${String(h.hour).padStart(2, "0")}:00 to ${String((h.hour + 1) % 24).padStart(2, "0")}:00</span>` +
+            `<strong>${fmtInt(h.avg)}</strong> potential impressions on average`) });
+      chartTips(hoursEl);
     }
   };
   drawCharts();
