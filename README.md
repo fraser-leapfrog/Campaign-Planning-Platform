@@ -290,12 +290,18 @@ schedule (`[triggers]` in `wrangler.toml`), which also runs the Navori/Datajam c
 
 ### Daily plays email
 
-`worker/daily-plays.js`: the first scheduled run after 08:30 UK reads yesterday's plays from Navori (one login for
-every report) and emails `DAILY_PLAYS_EMAIL_TO` (`[vars]` in `wrangler.toml`) about each live report that played
+`worker/daily-plays.js`: the first scheduled run after 08:30 UK reads the last 29 days of plays from Navori (one
+login, each screen read once) and emails `DAILY_PLAYS_EMAIL_TO` (`[vars]` in `wrangler.toml`) about each live report that played
 fewer times than agreed. Agreed per day = each screen's agreed weekly rate (Screens tab) / 7; on a launch day it
 only counts below 60% (the ads may have gone up part-way through). Each report gets a per-screen breakdown; the
 email also lists screens that had no plays on reports that still hit their total, and reports it couldn't check.
-No email on a day when everything hit its number. Skipped: showcase (`demo_mode`) reports and reports with no
+**Offline screens:** a screen whose plays of every ad were under 80% of a normal day for it (median of the same
+weekday over the 28 days before, so Kingsway's shorter Sundays aren't a fault; switching off at closing is
+normal) was offline for some of the day, or its plays haven't uploaded yet. Each report's plays there are then
+estimated from the median of its own latest 7 normal days on that screen (or scaled up from a part day for a
+new report), and the estimate is what's judged. The email has a section per offline screen. Estimates are for
+this email only: client links and the PDF show real plays. No email on a day when everything hit its number and
+every screen was up. Skipped: showcase (`demo_mode`) reports and reports with no
 artwork, keyword or playlist yet. Sent with Cloudflare Email Service (`[[send_email]]` binding `EMAIL`), from
 `DAILY_PLAYS_EMAIL_FROM`. One send per day, tracked in `notification_state` (`daily-plays-email:<date>`); a failed
 send is tried again on the next 3 runs.
