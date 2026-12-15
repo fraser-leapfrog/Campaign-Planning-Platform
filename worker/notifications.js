@@ -16,12 +16,15 @@
 //     screen-offline / screen-online   a Navori player hasn't checked in for 2+ hours
 //     jambox-offline / jambox-online   a JamBox is Disabled or not seen for 24+ hours
 //     underdelivery   once each morning: a live report behind its agreed 1/6 or 1/18 pace
+//   Daily plays email (worker/daily-plays.js): once each morning, emails any report that played
+//     fewer times yesterday than agreed.
 
 import { json, requireAccess } from "./utils.js";
 import {
   ensureSchema as ensureBillboardSchema, syncFromBoard, Navori, datajamGet, fetchCampaignData, todayLondon, addDays,
   daysBetween, campaignFromRow, screenFromRow,
 } from "./billboard.js";
+import { runDailyPlaysEmail } from "./daily-plays.js";
 
 // Keep in step with LOCATIONS in public/index.html (the board's venue capacities).
 const CAPACITY = { "WMC": 9, "Quadrant Shopping Centre": 18, "Parc Tawe Retail Park": 18, "Kingsway Centre": 15 };
@@ -365,7 +368,7 @@ async function checkUnderdelivery(env) {
 export async function runScheduledChecks(env) {
   await ensureSchema(env);
   const jobs = [["campaign rules", runCampaignRules], ["screens", checkScreens], ["jamboxes", checkJamBoxes],
-    ["underdelivery", checkUnderdelivery]];
+    ["underdelivery", checkUnderdelivery], ["daily plays email", runDailyPlaysEmail]];
   for (const [name, job] of jobs) {
     try { await job(env); } catch (e) { console.error(`notifications: ${name} check failed`, e); }
   }

@@ -7,6 +7,7 @@
 import { json, requireAccess, rowToJson, normaliseLoc } from "./utils.js";
 import { handleBillboard } from "./billboard.js";
 import { handleNotifications, runScheduledChecks } from "./notifications.js";
+import { handleDailyPlays } from "./daily-plays.js";
 import { handleWebsite } from "./website.js";
 import { handleCariad } from "./cariad.js";
 import { handleMetaAds } from "./meta-ads.js";
@@ -90,6 +91,10 @@ export default {
     if (clientDash) return clientDash;
     const metaAds = await handleMetaAds(request, env, pathname);
     if (metaAds) return metaAds;
+
+    // Daily plays email: preview or send yesterday's underplayed-campaigns email (worker/daily-plays.js).
+    const dailyPlays = await handleDailyPlays(request, env, pathname);
+    if (dailyPlays) return dailyPlays;
 
     // Notifications — the bell in the top bar (worker/notifications.js).
     const notes = await handleNotifications(request, env, pathname);

@@ -28,3 +28,13 @@ crons = ["*/15 * * * *"]
 [[services]]
 binding = "CARIAD"
 service = "cariad-lead-booker"
+
+# Daily plays email (worker/daily-plays.js): each morning, who hears about reports that played
+# fewer times yesterday than agreed. Sent with Cloudflare Email Service (leapfrogadvertising.com
+# is set up for sending, see the elite-lead-alerts Worker).
+[[send_email]]
+name = "EMAIL"
+
+[vars]
+DAILY_PLAYS_EMAIL_TO = "fraser@leapfrogadvertising.com"
+DAILY_PLAYS_EMAIL_FROM = "The Pond <pond@leapfrogadvertising.com>"

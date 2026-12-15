@@ -601,13 +601,14 @@ function demoPlays(campaign, screens, through) {
 }
 
 // --------------------------------------------------------------------------- data fetch
-async function fetchCampaignData(env, campaign, screens, through) {
+// opts.navori: a Navori client to share (several reports in one run use one login; see worker/daily-plays.js).
+async function fetchCampaignData(env, campaign, screens, through, opts = {}) {
   if (campaign.demo_mode) {   // footfall as normal, modelled plays instead of Navori
     const data = await fetchCampaignData(env, { ...campaign, demo_mode: false, skip_plays: true }, screens, through);
     return { ...data, plays: demoPlays(campaign, screens, through) };
   }
   const warnings = [];
-  const navori = campaign.skip_plays ? null : new Navori(env);
+  const navori = campaign.skip_plays ? null : (opts.navori || new Navori(env));
   const wanted = new Set(campaign.skip_plays ? [] : campaign.artworks);
   // Keywords count any artwork whose name contains them (case-insensitive), so creatives uploaded
   // after the report was set up (e.g. before launch) are included automatically.
@@ -1210,4 +1211,4 @@ async function route(request, env, path, email) {
 
 // Shared with worker/notifications.js (screen/JamBox/under-delivery checks and report to-dos).
 export { ensureSchema, syncFromBoard, Navori, datajamGet, fetchCampaignData, todayLondon, addDays, daysBetween,
-  campaignFromRow, screenFromRow };
+  campaignFromRow, screenFromRow, artworkKeywords };

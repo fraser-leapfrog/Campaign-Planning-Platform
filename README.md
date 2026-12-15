@@ -288,6 +288,21 @@ browser pop-ups while the app is open.
 Campaign rules run whenever someone loads the app (cheap: database only) and every 15 minutes on the Cloudflare
 schedule (`[triggers]` in `wrangler.toml`), which also runs the Navori/Datajam checks.
 
+### Daily plays email
+
+`worker/daily-plays.js`: the first scheduled run after 08:30 UK reads yesterday's plays from Navori (one login for
+every report) and emails `DAILY_PLAYS_EMAIL_TO` (`[vars]` in `wrangler.toml`) about each live report that played
+fewer times than agreed. Agreed per day = each screen's agreed weekly rate (Screens tab) / 7; on a launch day it
+only counts below 60% (the ads may have gone up part-way through). Each report gets a per-screen breakdown; the
+email also lists screens that had no plays on reports that still hit their total, and reports it couldn't check.
+No email on a day when everything hit its number. Skipped: showcase (`demo_mode`) reports and reports with no
+artwork, keyword or playlist yet. Sent with Cloudflare Email Service (`[[send_email]]` binding `EMAIL`), from
+`DAILY_PLAYS_EMAIL_FROM`. One send per day, tracked in `notification_state` (`daily-plays-email:<date>`); a failed
+send is tried again on the next 3 runs.
+
+Preview any finished day (signed in to The Pond): `GET /api/daily-plays?date=YYYY-MM-DD` returns the numbers and
+the email. `POST` the same address with header `X-Requested-With: pond` sends it now.
+
 ---
 
 ## Analytics tab
