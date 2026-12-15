@@ -13,9 +13,19 @@ import { handleMetaAds } from "./meta-ads.js";
 import { handleClientDashAdmin } from "./client-dash.js";
 import { handleClient, handleShareAdmin, refreshDueShares } from "./share.js";
 
+const POND_HOST = "pond.leapfrogadvertising.com";
+const OLD_HOST = "campaign-planning-platform.fraser-760.workers.dev";
+
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    // The Pond's address is pond.leapfrogadvertising.com. Pages opened at the old workers.dev
+    // address move there; API calls aren't redirected, so tabs left open keep working until reloaded.
+    if (url.hostname === OLD_HOST && request.method === "GET" && !pathname.startsWith("/api/")) {
+      return Response.redirect(`https://${POND_HOST}${pathname}${url.search}`, 301);
+    }
 
     // Client share pages (/client/*): public via an Access bypass, protected by the report's password.
     const client = await handleClient(request, env, pathname);
