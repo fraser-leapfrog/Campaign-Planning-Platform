@@ -23,6 +23,7 @@ const state = {
   photo: null,             // data URL of the selected campaign's photo
   focus: [50, 50],         // its focal point, % across / down (kept in view by every crop)
   art: { key: null, list: [], loading: false, error: null }, filter: "",
+  listQuery: "",           // the search box above the Reports list
   data: null,              // { id, updated_at, through, raw, model }
   sources: null, sourcesLoading: false,
   playlists: { list: null, loading: false, error: null },   // Navori playlists for the report form
@@ -181,6 +182,15 @@ function banner() {
     Variables and Secrets: <code>${esc(missing)}</code>.</div>`;
 }
 
+// Search the Reports list by client name, link address, screens/venues, playlist or package.
+function matchesQuery(c, q) {
+  if (!q) return true;
+  const byId = Object.fromEntries(state.screens.map((s) => [s.id, s]));
+  const screens = c.screen_ids.map((i) => byId[i]).filter(Boolean).flatMap((s) => [s.name, s.location]);
+  const text = [c.client_name, c.share_token, c.navori_playlist, c.share_of_voice, ...screens].join(" ").toLowerCase();
+  return q.split(/\s+/).every((w) => text.includes(w));
+}
+
 function listHtml() {
   const item = (c) => {
     const live = isLive(c);
@@ -196,14 +206,17 @@ function listHtml() {
         ${!live && c.report_status !== "completed" && c.end_date >= today() ? `<span class="bb-tag">Still running</span>` : ""}</div>
     </button>`;
   };
-  const { live, todo, done } = sortedCampaigns();
+  const q = state.listQuery.trim().toLowerCase();
+  const all = sortedCampaigns();
+  const [live, todo, done] = [all.live, all.todo, all.done].map((g) => g.filter((c) => matchesQuery(c, q)));
+  const none = q ? `<div class="bb-empty">No matches.</div>` : "";
   return `
     <div class="bb-group-head"><span class="bb-live-dot" aria-hidden="true"></span>Live <span class="bb-count">${live.length}</span></div>
-    ${live.map(item).join("") || `<div class="bb-empty">No live reports. Turn on a report's client link and it shows here until the campaign ends.</div>`}
+    ${live.map(item).join("") || none || `<div class="bb-empty">No live reports. Turn on a report's client link and it shows here until the campaign ends.</div>`}
     <div class="bb-group-head">To do <span class="bb-count">${todo.length}</span></div>
-    ${todo.map(item).join("") || `<div class="bb-empty">Nothing to do. New bookings on the Campaign Board appear here.</div>`}
+    ${todo.map(item).join("") || none || `<div class="bb-empty">Nothing to do. New bookings on the Campaign Board appear here.</div>`}
     <div class="bb-group-head">Completed <span class="bb-count">${done.length}</span></div>
-    ${done.map(item).join("") || `<div class="bb-empty">No completed reports yet.</div>`}`;
+    ${done.map(item).join("") || none || `<div class="bb-empty">No completed reports yet.</div>`}`;
 }
 
 // Just the left-hand list (e.g. after a client link is turned on/off), leaving the editor alone.
@@ -220,6 +233,10 @@ function renderReports() {
       <div class="chart-card">
         <div class="chart-card-head"><h2>Reports</h2>
           <button type="button" class="btn btn-primary" data-act="new">New</button></div>
+        <div class="search-wrap bb-list-search">
+          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2L13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <input type="search" id="bb-list-search" placeholder="Search reports…" aria-label="Search reports" value="${esc(state.listQuery)}" autocomplete="off" />
+        </div>
         <div class="bb-list" id="bb-list">${list}</div>
       </div>
       <div style="display:flex; flex-direction:column; gap:18px; min-width:0">
@@ -1073,6 +1090,7 @@ function onClick(e) {
 function onInput(e) {
   const t = e.target;
   if (t.id === "bb-art-filter") { state.filter = t.value; renderArtworks(); return; }
+  if (t.id === "bb-list-search") { state.listQuery = t.value; renderList(); return; }
   if (t.id === "bb-share-pw") { if (state.share) state.share.draft = t.value; return; }
   if (t.id === "bb-share-slug") { if (state.share) state.share.slugDraft = t.value; return; }
   const k = t.dataset && t.dataset.f;

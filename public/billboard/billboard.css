@@ -11,6 +11,7 @@
 #view-billboard .chart-card { min-width: 0; }
 
 /* campaign list */
+#view-billboard .bb-list-search { margin-bottom: 10px; }
 #view-billboard .bb-list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; }
 #view-billboard .bb-item {
   text-align: left; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface);
