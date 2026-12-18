@@ -13,6 +13,7 @@ import { handleCariad } from "./cariad.js";
 import { handleMetaAds } from "./meta-ads.js";
 import { handleClientDashAdmin } from "./client-dash.js";
 import { handleClient, handleShareAdmin, refreshDueShares } from "./share.js";
+import { handleDataAlerts } from "./data-alerts.js";
 
 const POND_HOST = "pond.leapfrogadvertising.com";
 const OLD_HOST = "campaign-planning-platform.fraser-760.workers.dev";
@@ -95,6 +96,10 @@ export default {
     // Daily plays email: preview or send yesterday's underplayed-campaigns email (worker/daily-plays.js).
     const dailyPlays = await handleDailyPlays(request, env, pathname);
     if (dailyPlays) return dailyPlays;
+
+    // Data problem emails: preview what would be sent (worker/data-alerts.js).
+    const dataAlerts = await handleDataAlerts(request, env, pathname);
+    if (dataAlerts) return dataAlerts;
 
     // Notifications — the bell in the top bar (worker/notifications.js).
     const notes = await handleNotifications(request, env, pathname);

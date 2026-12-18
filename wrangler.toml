@@ -36,5 +36,10 @@ service = "cariad-lead-booker"
 name = "EMAIL"
 
 [vars]
+# Datajam's monthly API request limit (worker/footfall.js spreads it over the month).
+# Raise this when Datajam raises the account's limit.
+DATAJAM_MONTHLY_LIMIT = "100"
 DAILY_PLAYS_EMAIL_TO = "fraser@leapfrogadvertising.com"
 DAILY_PLAYS_EMAIL_FROM = "The Pond <pond@leapfrogadvertising.com>"
+# Data problem emails (worker/data-alerts.js): Datajam limit/errors, footfall gaps, client links not updating.
+DATA_ALERTS_EMAIL_TO = "fraser@leapfrogadvertising.com"

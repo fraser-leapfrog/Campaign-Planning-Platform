@@ -221,6 +221,19 @@ browser's print window: choose *Save as PDF* (Chrome/Edge). The file name is fil
   `datajamGet()` writes the HTTP request by hand over a TLS socket (`cloudflare:sockets`). It
   stops reading once the full response has arrived, because Datajam's server drops the
   connection abruptly (the runtime reports "Network connection lost").
+- Datajam caps the account at **100 API requests a month** (seen Dec 2026; every request counts,
+  including ones it refuses). Footfall is therefore cached per JamBox per day in D1
+  (`datajam_footfall`, `worker/footfall.js`): reports and client links read the cache, the cron fills it
+  in, and every request goes through `datajamCall()`, which counts it (`datajam_usage`) and spreads the
+  month's budget evenly. Set `DATAJAM_MONTHLY_LIMIT` in wrangler.toml if Datajam raises the limit.
+  `GET /api/billboard/datajam` shows this month's usage. Don't run the old local Python tool's
+  footfall fetch: it calls Datajam directly and uses up the same budget.
+- Data problem emails (`worker/data-alerts.js`, to `DATA_ALERTS_EMAIL_TO`): Datajam limit reached or a
+  request failing, a running report's JamBox with no footfall for 4 days, a client link not updating
+  for 3 hours. Each problem is emailed once. `GET /api/data-alerts` previews; POST with
+  `X-Requested-With: pond` sends now.
+- Local testing logs in to Navori with the shared reporting login, which can knock out the live
+  Worker's session (Navori allows one per login). Leave Navori out of the env file unless you need plays.
 - Navori `GetReportings`: use `GroupByDate=false, GroupByGroup=false` (true *merges* rows).
   Durations are in milliseconds.
 - Agreed plays per week are stored **per screen**. A location's total is the sum of its screens

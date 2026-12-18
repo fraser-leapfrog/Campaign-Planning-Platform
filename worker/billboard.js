@@ -23,6 +23,7 @@
 import { connect } from "cloudflare:sockets";
 import { json, requireAccess } from "./utils.js";
 import { OPEN_END } from "../public/billboard/model.js";
+import { footfallDays, deviceInfo, budgetStatus } from "./footfall.js";
 
 // --------------------------------------------------------------------------- schema
 const SCHEMA = [
@@ -517,36 +518,7 @@ function dechunk(bytes) {
   return total;
 }
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-// GetData rows say "14-May" with no year: map each day in the (<=30-day) chunk back to its full date.
-function dayMonthLookup(start, end) {
-  const out = {};
-  for (let d = start; d <= end; d = addDays(d, 1)) {
-    const dt = toDate(d);
-    out[`${dt.getUTCDate()}-${MONTHS[dt.getUTCMonth()]}`] = d;
-  }
-  return out;
-}
-
-function dayMonthKey(text) {
-  const [day, mon] = String(text || "").split("-");
-  return `${parseInt(day, 10)}-${(mon || "").trim().slice(0, 3).toLowerCase()}`;
-}
-
-async function datajamDaily(env, project, device, start, end) {
-  const rows = [];
-  for (const [cs, ce] of dateChunks(start, end, 30)) {
-    const data = await datajamGet(env, "GetData", {
-      project_name: project, device_number: device, start_date: cs, end_date: ce, type_data: "Impression",
-      filter: "Default",
-    });
-    if (!data) continue;
-    const lookup = dayMonthLookup(cs, ce);
-    for (const r of data.device_info || []) rows.push({ ...r, iso_date: lookup[dayMonthKey(r.Date)] || null });
-  }
-  return rows;
-}
 
 // --------------------------------------------------------------------------- demo plays
 // Showcase campaigns (demo_mode = 1, e.g. Leapfrog's own house ad, set in D1 by hand) don't read plays from
@@ -679,25 +651,20 @@ async function fetchCampaignData(env, campaign, screens, through, opts = {}) {
       .map((s) => [s.datajam_device, [s.datajam_project, s.datajam_device]])).values()];
     const expected = daysBetween(start, through) + 1;
     await Promise.all(devices.map(async ([project, device]) => {
-      let rows;
+      // From the D1 cache (worker/footfall.js): Datajam allows only so many requests a month.
+      let got;
       try {
-        rows = await datajamDaily(env, project, device, start, through);
+        got = await footfallDays(env, project, device, start, through, { fetch: opts.footfallFetch });
       } catch (e) {
         warnings.push(`JamBox ${device}: ${e.message}`);
         return;
       }
-      const seen = new Set();
       const zero = [];
-      for (const r of rows) {
-        if (r.Device === "Aggr Data") continue;
-        if (!r.iso_date) { warnings.push(`JamBox ${device}: skipped a row with unreadable date '${r.Date}'.`); continue; }
-        if (seen.has(r.iso_date)) continue;
-        seen.add(r.iso_date);
-        const hours = Array.from({ length: 24 }, (_, h) => Number(r[`hour${String(h).padStart(2, "0")}`] || 0));
-        if (hours.every((v) => v === 0)) zero.push(r.iso_date);
-        footfall.push({ project, device, date: r.iso_date, hours });
+      for (const r of got.rows) {
+        if (r.hours.every((v) => v === 0)) zero.push(r.date);
+        footfall.push({ project, device, date: r.date, hours: r.hours });
       }
-      if (seen.size < expected) warnings.push(`JamBox ${device}: footfall missing for ${expected - seen.size} of ${expected} days.`);
+      if (got.missing) warnings.push(`JamBox ${device}: footfall missing for ${got.missing} of ${expected} days. ${got.note || ""}`.trim());
       if (zero.length) {
         warnings.push(`JamBox ${device}: recorded zero footfall on ${zero.length} day(s) (${zero.sort().slice(0, 6).join(", ")}` +
           `${zero.length > 6 ? ` and ${zero.length - 6} more` : ""}). The sensor may have been offline.`);
@@ -1154,9 +1121,13 @@ async function route(request, env, path, email) {
       `SELECT * FROM billboard_screens WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
     const byId = Object.fromEntries(results.map((r) => [r.id, screenFromRow(r)]));
     const screens = ids.map((i) => byId[i]).filter(Boolean);
-    const data = await fetchCampaignData(env, campaign, screens, through);
+    // Opening a report may fetch footfall days the cache is missing (within the Datajam budget).
+    const data = await fetchCampaignData(env, campaign, screens, through, { footfallFetch: "manual" });
     return json({ campaign, screens, start: campaign.start_date, end: through, fetched_at: new Date().toISOString(), ...data });
   }
+
+  // ---- Datajam request budget this month (worker/footfall.js)
+  if (path === "/datajam" && m === "GET") return json(await budgetStatus(env));
 
   // ---- dropdown sources for the Screens tab
   if (path === "/sources" && m === "GET") {
@@ -1166,9 +1137,14 @@ async function route(request, env, path, email) {
         .map((p) => ({ id: p.Id, name: p.Name, group: p.GroupName })).sort((a, b) => String(a.name).localeCompare(b.name));
     } catch (e) { out.errors.push(e.message); }
     try {
-      const projects = (await datajamGet(env, "GetUserProjects")).projects || [];
+      // Projects come from our own screens (saves a GetUserProjects request), plus "Leapfrog" for a fresh setup.
+      const { results: pr } = await env.DB.prepare(
+        "SELECT DISTINCT datajam_project AS p FROM billboard_screens WHERE datajam_project IS NOT NULL").all();
+      const projects = [...new Set(["Leapfrog", ...pr.map((r) => r.p)])].map((p) => ({ project_name: p }));
       for (const p of projects) {
-        const info = await datajamGet(env, "GetDeviceInfo", { project_name: p.project_name });
+        const got = await deviceInfo(env, p.project_name, "manual");
+        if (!got) { out.errors.push("Datajam's monthly request limit is used up, so the JamBox list can't be loaded."); continue; }
+        const info = got.info;
         for (const d of (info && info.device_info) || []) {
           out.devices.push({ project: p.project_name, device: d.device_number, location: d.dev_location_ref,
             status: d.registration_status, last_seen: d.last_seen });

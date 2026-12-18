@@ -21,10 +21,12 @@
 
 import { json, requireAccess } from "./utils.js";
 import {
-  ensureSchema as ensureBillboardSchema, syncFromBoard, Navori, datajamGet, fetchCampaignData, todayLondon, addDays,
+  ensureSchema as ensureBillboardSchema, syncFromBoard, Navori, fetchCampaignData, todayLondon, addDays,
   daysBetween, campaignFromRow, screenFromRow,
 } from "./billboard.js";
 import { runDailyPlaysEmail } from "./daily-plays.js";
+import { refreshFootfallCache, deviceInfo } from "./footfall.js";
+import { runDataAlerts } from "./data-alerts.js";
 
 // Keep in step with LOCATIONS in public/index.html (the board's venue capacities).
 const CAPACITY = { "WMC": 9, "Quadrant Shopping Centre": 18, "Parc Tawe Retail Park": 18, "Kingsway Centre": 15 };
@@ -302,7 +304,11 @@ async function checkJamBoxes(env) {
   const now = Date.now();
   const stmts = [];
   for (const project of projects) {
-    const info = await datajamGet(env, "GetDeviceInfo", { project_name: project });
+    // Cached for a few hours and paced with the rest of the Datajam budget (worker/footfall.js).
+    // Only fresh answers count: a stale one would raise offline alerts for boxes that are fine.
+    const got = await deviceInfo(env, project, "auto");
+    if (!got || !got.fresh) continue;
+    const info = got.info;
     for (const d of (info && info.device_info) || []) {
       const mine = byDevice.get(d.device_number);
       if (!mine) continue;
@@ -367,8 +373,10 @@ async function checkUnderdelivery(env) {
 // The 15-minute schedule (wrangler.toml [triggers]).
 export async function runScheduledChecks(env) {
   await ensureSchema(env);
-  const jobs = [["campaign rules", runCampaignRules], ["screens", checkScreens], ["jamboxes", checkJamBoxes],
-    ["underdelivery", checkUnderdelivery], ["daily plays email", runDailyPlaysEmail]];
+  // Footfall cache before the JamBox check: footfall gets first call on the Datajam budget.
+  const jobs = [["campaign rules", runCampaignRules], ["screens", checkScreens], ["footfall cache", refreshFootfallCache],
+    ["jamboxes", checkJamBoxes],
+    ["underdelivery", checkUnderdelivery], ["daily plays email", runDailyPlaysEmail], ["data problem email", runDataAlerts]];
   for (const [name, job] of jobs) {
     try { await job(env); } catch (e) { console.error(`notifications: ${name} check failed`, e); }
   }

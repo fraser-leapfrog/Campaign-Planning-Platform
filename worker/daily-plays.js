@@ -291,10 +291,11 @@ function recipients(env) {
   return String(env.DAILY_PLAYS_EMAIL_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
 }
 
-async function sendEmail(env, mail) {
+// mail.to (optional): a comma-separated list instead of DAILY_PLAYS_EMAIL_TO (worker/data-alerts.js uses it).
+export async function sendEmail(env, mail) {
   if (!env.EMAIL || typeof env.EMAIL.send !== "function") throw new Error("EMAIL binding is not set up (wrangler.toml send_email)");
-  const to = recipients(env);
-  if (!to.length) throw new Error("DAILY_PLAYS_EMAIL_TO is empty");
+  const to = mail.to ? String(mail.to).split(",").map((x) => x.trim()).filter(Boolean) : recipients(env);
+  if (!to.length) throw new Error("No email recipients set");
   const from = String(env.DAILY_PLAYS_EMAIL_FROM || DEFAULT_FROM);
   const m = from.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
   const res = await env.EMAIL.send({
